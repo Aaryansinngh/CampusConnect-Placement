@@ -12,10 +12,24 @@ interface ApiService {
         @Body request: LoginRequest
     ): Response<TokenResponse>
 
+    @POST("auth/refresh")
+    suspend fun refreshToken(
+        @Body request: RefreshTokenRequest
+    ): Response<TokenResponse>
+
     @POST("auth/register/student")
     suspend fun registerStudent(
         @Body request: StudentRegisterRequest
     ): Response<CurrentUserResponse>
+
+    @GET("admin/universities")
+    suspend fun getUniversities(): Response<List<UniversityModel>>
+
+    @GET("admin/departments")
+    suspend fun getDepartments(
+        @Query("university_id") universityId: String? = null,
+        @Query("university_code") universityCode: String? = null
+    ): Response<List<DepartmentModel>>
 
     @GET("auth/me")
     suspend fun getCurrentUser(): Response<CurrentUserResponse>

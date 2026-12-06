@@ -6,8 +6,10 @@ import android.view.View
 import android.view.ViewGroup
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
+import androidx.navigation.NavOptions
 import androidx.navigation.fragment.findNavController
 import com.campusconnect.app.R
+import com.campusconnect.app.data.model.User
 import com.campusconnect.app.databinding.FragmentSplashBinding
 import com.campusconnect.app.viewmodel.AuthViewModel
 import com.campusconnect.app.viewmodel.ViewModelFactory
@@ -42,13 +44,24 @@ class SplashFragment : Fragment() {
                 if (navController.currentDestination?.id == R.id.splashFragment) {
                     hasNavigated = true
 
-                    val destination = if (authViewModel.currentUser.value != null) {
-                        R.id.action_splash_to_home
+                    val user = authViewModel.currentUser.value
+                    if (user == null) {
+                        navController.navigate(R.id.action_splash_to_login)
                     } else {
-                        R.id.action_splash_to_login
+                        val popSplashOptions = NavOptions.Builder()
+                            .setPopUpTo(R.id.splashFragment, true)
+                            .build()
+                        when (user.role) {
+                            User.ROLE_SUPER_ADMIN ->
+                                navController.navigate(R.id.superAdminDashboardFragment, null, popSplashOptions)
+                            User.ROLE_TPO_ADMIN, User.ROLE_CLUB_ADMIN ->
+                                navController.navigate(R.id.adminDashboardFragment, null, popSplashOptions)
+                            User.ROLE_RECRUITER ->
+                                navController.navigate(R.id.placementDrivesFragment, null, popSplashOptions)
+                            else ->
+                                navController.navigate(R.id.action_splash_to_home)
+                        }
                     }
-
-                    navController.navigate(destination)
                 }
             }
         }

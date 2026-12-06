@@ -256,7 +256,7 @@ class PlacementDriveDetailFragment : Fragment() {
 
     private fun bindDriveData(drive: PlacementDriveModel) {
         with(binding) {
-            tvCompanyName.text = drive.companyName
+            tvCompanyName.text = drive.resolveCompanyName()
             tvJobTitle.text = drive.jobTitle
             tvSalaryPackage.text = "₹ ${drive.salaryPackageCtc}"
             tvJobLocation.text = drive.jobLocation
@@ -265,9 +265,10 @@ class PlacementDriveDetailFragment : Fragment() {
             tvDeadline.text = "Deadline: ${if (drive.applicationDeadline.length >= 10) drive.applicationDeadline.take(10) else drive.applicationDeadline}"
             tvJobDescription.text = drive.jobDescription
 
-            if (drive.companyLogoUrl.isNotBlank()) {
+            val logoUrl = drive.companyLogoUrl
+            if (!logoUrl.isNullOrBlank()) {
                 Glide.with(this@PlacementDriveDetailFragment)
-                    .load(drive.companyLogoUrl)
+                    .load(logoUrl)
                     .placeholder(R.drawable.ic_logo)
                     .into(ivCompanyLogo)
             }

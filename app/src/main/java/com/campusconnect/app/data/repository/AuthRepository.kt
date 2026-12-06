@@ -1,38 +1,54 @@
 package com.campusconnect.app.data.repository
 
 import android.content.Context
+import android.util.Log
 import com.campusconnect.app.data.firebase.FirebaseManager
+import com.campusconnect.app.data.model.DepartmentModel
 import com.campusconnect.app.data.model.LoginRequest
 import com.campusconnect.app.data.model.StudentProfile
+import com.campusconnect.app.data.model.StudentRegisterRequest
+import com.campusconnect.app.data.model.UniversityModel
 import com.campusconnect.app.data.model.User
 import com.campusconnect.app.data.remote.ApiClient
+import com.campusconnect.app.data.remote.ApiService
 import com.campusconnect.app.utils.Resource
-import com.campusconnect.app.utils.SampleDataGenerator
 import com.campusconnect.app.utils.SessionManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.IOException
+
+private const val TAG = "AuthRepo"
 
 interface AuthRepository {
     suspend fun login(email: String, pass: String): Resource<User>
-    suspend fun signup(
-        name: String,
-        email: String,
-        pass: String,
-        studentId: String
-    ): Resource<User>
+    suspend fun signup(request: StudentRegisterRequest): Resource<User>
+    suspend fun getUniversities(): Resource<List<UniversityModel>>
+    suspend fun getDepartments(
+        universityId: String? = null,
+        universityCode: String? = null
+    ): Resource<List<DepartmentModel>>
 
     suspend fun getCurrentUser(): User?
     suspend fun getStudentProfile(): StudentProfile?
     suspend fun logout()
-    suspend fun switchDemoRole(role: String): User
+    suspend fun switchDemoRole(role: String): Resource<User>
 }
 
-class AuthRepositoryImpl(context: Context) : AuthRepository {
+class AuthRepositoryImpl internal constructor(
+    private val sessionManager: SessionManager,
+    private val apiService: ApiService,
+    private val firebaseSyncLogin: suspend (String, String) -> Unit = { email, pass ->
+        FirebaseManager.loginUser(email, pass)
+    },
+    private val firebaseLogout: () -> Unit = { FirebaseManager.auth.signOut() }
+) : AuthRepository {
 
-    private val appContext = context.applicationContext
-    private val sessionManager = SessionManager(appContext)
-    private val apiService = ApiClient.getService(appContext)
+    constructor(context: Context) : this(
+        sessionManager = SessionManager(context.applicationContext),
+        apiService = ApiClient.getService(context.applicationContext)
+    )
 
     override suspend fun login(email: String, pass: String): Resource<User> = withContext(Dispatchers.IO) {
         val trimmedEmail = email.trim()
@@ -40,155 +56,236 @@ class AuthRepositoryImpl(context: Context) : AuthRepository {
             return@withContext Resource.Error("Email and password cannot be empty.")
         }
 
-        var loggedInUser: User? = null
-        var studentProfile: StudentProfile? = null
-
-        // 1. Authenticate with FastAPI Backend
         try {
-            val response = withTimeoutOrNull(4000L) {
-                apiService.login(LoginRequest(trimmedEmail, pass))
+            Log.d(TAG, "login: authenticating $trimmedEmail against FastAPI backend")
+            val response = apiService.login(LoginRequest(trimmedEmail, pass))
+
+            if (!response.isSuccessful) {
+                sessionManager.logout()
+                val errorMessage = mapHttpError(
+                    code = response.code(),
+                    errorBody = response.errorBody()?.string(),
+                    fallback = "Authentication failed (HTTP ${response.code()})."
+                )
+                Log.w(TAG, "login: FastAPI rejected login with HTTP ${response.code()}: $errorMessage")
+                return@withContext Resource.Error(errorMessage)
             }
 
-            if (response != null && response.isSuccessful) {
-                val tokenBody = response.body()
-                if (tokenBody != null) {
-                    sessionManager.saveAuthTokens(tokenBody.accessToken, tokenBody.refreshToken)
+            val tokenBody = response.body()
+            if (tokenBody == null || tokenBody.accessToken.isBlank()) {
+                sessionManager.logout()
+                Log.e(TAG, "login: empty token response from backend")
+                return@withContext Resource.Error("Authentication server returned an invalid token response.")
+            }
 
-                    val meResponse = apiService.getCurrentUser()
-                    if (meResponse.isSuccessful && meResponse.body() != null) {
-                        val me = meResponse.body()!!
-                        loggedInUser = User(
-                            uid = me.id,
-                            name = me.student?.fullName ?: me.email.substringBefore("@"),
-                            email = me.email,
-                            role = me.role,
-                            studentId = me.student?.registrationNumber ?: ""
-                        )
-                        studentProfile = me.student
-                    }
-                }
-            } else if (response != null && response.code() == 401) {
-                return@withContext Resource.Error("Invalid email or password.")
-            }
-        } catch (_: Exception) {
-            // Backend offline or timeout
-        }
+            // Persist FastAPI JWT tokens before calling /auth/me so AuthInterceptor attaches Bearer token
+            sessionManager.saveAuthTokens(tokenBody.accessToken, tokenBody.refreshToken)
 
-        // 2. Synchronize with Firebase Auth & Firestore
-        try {
-            val (fbUser, fbProfile) = FirebaseManager.loginUser(trimmedEmail, pass)
-            if (loggedInUser == null) {
-                loggedInUser = fbUser
+            val meResponse = apiService.getCurrentUser()
+            if (!meResponse.isSuccessful || meResponse.body() == null) {
+                sessionManager.logout()
+                val errorMessage = mapHttpError(
+                    code = meResponse.code(),
+                    errorBody = meResponse.errorBody()?.string(),
+                    fallback = "Failed to load account profile (HTTP ${meResponse.code()})."
+                )
+                Log.e(TAG, "login: /auth/me failed with HTTP ${meResponse.code()}")
+                return@withContext Resource.Error(errorMessage)
             }
-            if (studentProfile == null && fbProfile != null) {
-                studentProfile = fbProfile
-            }
-        } catch (_: Exception) {
-            // Firebase Auth failed or offline
-        }
 
-        // 3. Fallback to Demo/Cached credentials if both network services are offline
-        if (loggedInUser == null) {
-            val sampleUser = SampleDataGenerator.sampleUsers.find {
-                it.email.equals(trimmedEmail, ignoreCase = true)
+            val me = meResponse.body()!!
+            val loggedInUser = User(
+                uid = me.id,
+                name = me.student?.fullName ?: me.email.substringBefore("@"),
+                email = me.email,
+                role = me.role,
+                studentId = me.student?.registrationNumber ?: ""
+            )
+            val studentProfile = me.student?.copy(
+                userId = me.id,
+                universityId = me.universityId ?: ""
+            )
+
+            sessionManager.saveUser(loggedInUser)
+            if (studentProfile != null) {
+                sessionManager.saveStudentProfile(studentProfile)
             }
-            loggedInUser = sampleUser ?: User(
-                uid = "demo_" + System.currentTimeMillis(),
-                name = trimmedEmail.substringBefore("@").replace(".", " ")
-                    .replaceFirstChar { it.uppercase() },
-                email = trimmedEmail,
-                role = User.ROLE_STUDENT,
-                studentId = "2026-CS-001"
+            Log.i(TAG, "login: FastAPI JWT login succeeded for ${me.email} (role=${me.role})")
+
+            // Best-effort Firebase Auth sync for Storage/Firestore without overriding FastAPI session
+            try {
+                firebaseSyncLogin(trimmedEmail, pass)
+            } catch (e: Exception) {
+                Log.d(TAG, "login: optional Firebase sync skipped: ${e.message}")
+            }
+
+            return@withContext Resource.Success(loggedInUser)
+        } catch (e: Exception) {
+            sessionManager.logout()
+            Log.e(TAG, "login: FastAPI backend unavailable or error - ${e.javaClass.simpleName}: ${e.message}", e)
+            return@withContext Resource.Error(
+                "Unable to connect to CampusConnect server. Check your connection and try again."
             )
         }
-
-        if (studentProfile == null) {
-            studentProfile = SampleDataGenerator.sampleStudentProfiles.firstOrNull() ?: StudentProfile(
-                id = loggedInUser.uid,
-                fullName = loggedInUser.name,
-                registrationNumber = loggedInUser.studentId,
-                currentCgpa = 8.5,
-                activeBacklogs = 0
-            )
-        }
-
-        // Save session locally
-        sessionManager.saveUser(loggedInUser)
-        sessionManager.saveStudentProfile(studentProfile)
-
-        Resource.Success(loggedInUser)
     }
 
-    override suspend fun signup(
-        name: String,
-        email: String,
-        pass: String,
-        studentId: String
-    ): Resource<User> = withContext(Dispatchers.IO) {
-        val trimmedName = name.trim()
-        val trimmedEmail = email.trim()
-        val trimmedId = studentId.trim()
+    override suspend fun signup(request: StudentRegisterRequest): Resource<User> = withContext(Dispatchers.IO) {
+        val normalized = request.copy(
+            email = request.email.trim(),
+            fullName = request.fullName.trim(),
+            universityCode = request.universityCode.trim().uppercase(),
+            departmentCode = request.departmentCode.trim().uppercase(),
+            registrationNumber = request.registrationNumber.trim(),
+            degree = request.degree.trim().ifBlank { "B.Tech" },
+            phoneNumber = request.phoneNumber?.trim()?.takeIf { it.isNotBlank() }
+        )
 
-        if (trimmedName.isBlank() || trimmedEmail.isBlank() || pass.isBlank() || trimmedId.isBlank()) {
-            return@withContext Resource.Error("Please fill out all required fields.")
+        if (normalized.fullName.length < 2) {
+            return@withContext Resource.Error("Full name must be at least 2 characters.")
         }
-        if (pass.length < 6) {
+        if (normalized.email.isBlank()) {
+            return@withContext Resource.Error("Email address is required.")
+        }
+        if (normalized.password.length < 6) {
             return@withContext Resource.Error("Password must be at least 6 characters.")
         }
+        if (normalized.universityCode.length < 2) {
+            return@withContext Resource.Error("Please select a valid university.")
+        }
+        if (normalized.departmentCode.length < 2) {
+            return@withContext Resource.Error("Please select a valid department.")
+        }
+        if (normalized.registrationNumber.length < 2) {
+            return@withContext Resource.Error("Student registration number must be at least 2 characters.")
+        }
+        if (normalized.currentCgpa < 0.0 || normalized.currentCgpa > 10.0) {
+            return@withContext Resource.Error("CGPA must be between 0.0 and 10.0.")
+        }
+        if (normalized.activeBacklogs < 0) {
+            return@withContext Resource.Error("Active backlogs cannot be negative.")
+        }
 
-        var createdUser: User? = null
-        var createdProfile: StudentProfile? = null
-
-        // 1. Create account in Firebase Auth & Firestore
         try {
-            val (fbUser, fbProfile) = FirebaseManager.registerUser(
-                name = trimmedName,
-                email = trimmedEmail,
-                pass = pass,
-                studentId = trimmedId,
-                role = User.ROLE_STUDENT
-            )
-            createdUser = fbUser
-            createdProfile = fbProfile
-        } catch (e: Exception) {
-            val errorMsg = e.message ?: "Registration failed."
-            if (errorMsg.contains("email address is already in use", ignoreCase = true)) {
-                return@withContext Resource.Error("An account with this email already exists.")
+            Log.d(TAG, "signup: registering ${normalized.email} at ${normalized.universityCode}/${normalized.departmentCode}")
+            val regResponse = apiService.registerStudent(normalized)
+
+            if (!regResponse.isSuccessful || regResponse.body() == null) {
+                sessionManager.logout()
+                val errorMessage = mapHttpError(
+                    code = regResponse.code(),
+                    errorBody = regResponse.errorBody()?.string(),
+                    fallback = "Registration failed (HTTP ${regResponse.code()})."
+                )
+                Log.w(TAG, "signup: FastAPI rejected registration (${regResponse.code()}): $errorMessage")
+                return@withContext Resource.Error(errorMessage)
             }
-            // If offline, continue to local registration
-        }
 
-        // 2. Fallback / Local creation if Firebase is offline
-        if (createdUser == null) {
-            val uid = "user_" + System.currentTimeMillis()
-            createdUser = User(
-                uid = uid,
-                name = trimmedName,
-                email = trimmedEmail,
-                role = User.ROLE_STUDENT,
-                studentId = trimmedId
-            )
-            createdProfile = StudentProfile(
-                id = uid,
-                userId = uid,
-                fullName = trimmedName,
-                registrationNumber = trimmedId,
-                currentCgpa = 8.0,
-                activeBacklogs = 0,
-                isVerified = false
+            Log.i(TAG, "signup: backend registration succeeded (${regResponse.code()}), acquiring JWT via login")
+            // Registration endpoint does not return JWTs; perform real login + /auth/me verification
+            val loginResult = login(normalized.email, normalized.password)
+            if (loginResult is Resource.Error) {
+                return@withContext Resource.Error(
+                    "Registration succeeded, but sign-in failed: ${loginResult.message}"
+                )
+            }
+            return@withContext loginResult
+        } catch (e: Exception) {
+            sessionManager.logout()
+            Log.e(TAG, "signup: FastAPI registration error - ${e.javaClass.simpleName}: ${e.message}", e)
+            return@withContext Resource.Error(
+                "Unable to connect to CampusConnect server for registration. Check your connection and try again."
             )
         }
-
-        sessionManager.saveUser(createdUser)
-        if (createdProfile != null) {
-            sessionManager.saveStudentProfile(createdProfile)
-        }
-
-        Resource.Success(createdUser)
     }
 
-    override suspend fun getCurrentUser(): User? {
-        return sessionManager.getUser()
+    override suspend fun getUniversities(): Resource<List<UniversityModel>> = withContext(Dispatchers.IO) {
+        try {
+            val response = apiService.getUniversities()
+            if (response.isSuccessful && response.body() != null) {
+                return@withContext Resource.Success(response.body()!!)
+            }
+            val msg = mapHttpError(
+                code = response.code(),
+                errorBody = response.errorBody()?.string(),
+                fallback = "Failed to load universities (HTTP ${response.code()})."
+            )
+            Resource.Error(msg)
+        } catch (e: Exception) {
+            Log.e(TAG, "getUniversities: ${e.javaClass.simpleName}: ${e.message}", e)
+            Resource.Error("Unable to load universities. Check your connection to the backend.")
+        }
+    }
+
+    override suspend fun getDepartments(
+        universityId: String?,
+        universityCode: String?
+    ): Resource<List<DepartmentModel>> = withContext(Dispatchers.IO) {
+        try {
+            val response = apiService.getDepartments(universityId, universityCode)
+            if (response.isSuccessful && response.body() != null) {
+                return@withContext Resource.Success(response.body()!!)
+            }
+            val msg = mapHttpError(
+                code = response.code(),
+                errorBody = response.errorBody()?.string(),
+                fallback = "Failed to load departments (HTTP ${response.code()})."
+            )
+            Resource.Error(msg)
+        } catch (e: Exception) {
+            Log.e(TAG, "getDepartments: ${e.javaClass.simpleName}: ${e.message}", e)
+            Resource.Error("Unable to load departments. Check your connection to the backend.")
+        }
+    }
+
+    override suspend fun getCurrentUser(): User? = withContext(Dispatchers.IO) {
+        val cachedUser = sessionManager.getUser() ?: return@withContext null
+        val accessToken = sessionManager.getAccessToken()
+        val refreshToken = sessionManager.getRefreshToken()
+        if (accessToken.isNullOrBlank() || refreshToken.isNullOrBlank()) {
+            sessionManager.logout()
+            return@withContext null
+        }
+
+        return@withContext try {
+            val meResponse = apiService.getCurrentUser()
+            when {
+                meResponse.isSuccessful && meResponse.body() != null -> {
+                    val me = meResponse.body()!!
+                    val verifiedUser = User(
+                        uid = me.id,
+                        name = me.student?.fullName ?: me.email.substringBefore("@"),
+                        email = me.email,
+                        role = me.role,
+                        studentId = me.student?.registrationNumber ?: ""
+                    )
+                    val studentProfile = me.student?.copy(
+                        userId = me.id,
+                        universityId = me.universityId ?: ""
+                    )
+                    sessionManager.saveUser(verifiedUser)
+                    if (studentProfile != null) {
+                        sessionManager.saveStudentProfile(studentProfile)
+                    }
+                    verifiedUser
+                }
+                meResponse.code() == 401 || meResponse.code() == 403 -> {
+                    Log.w(TAG, "getCurrentUser: backend rejected session (${meResponse.code()}); clearing session")
+                    sessionManager.logout()
+                    null
+                }
+                else -> {
+                    Log.w(TAG, "getCurrentUser: transient HTTP ${meResponse.code()}; retaining cached user")
+                    cachedUser
+                }
+            }
+        } catch (e: IOException) {
+            Log.d(TAG, "getCurrentUser: offline (${e.javaClass.simpleName}); using cached session")
+            cachedUser
+        } catch (e: Exception) {
+            Log.e(TAG, "getCurrentUser: unexpected error (${e.javaClass.simpleName}); clearing session")
+            sessionManager.logout()
+            null
+        }
     }
 
     override suspend fun getStudentProfile(): StudentProfile? {
@@ -198,23 +295,74 @@ class AuthRepositoryImpl(context: Context) : AuthRepository {
     override suspend fun logout() = withContext(Dispatchers.IO) {
         try {
             apiService.logout()
-        } catch (_: Exception) {}
+        } catch (e: Exception) {
+            Log.d(TAG, "logout: backend logout skipped (${e.message})")
+        }
         try {
-            FirebaseManager.auth.signOut()
-        } catch (_: Exception) {}
+            firebaseLogout()
+        } catch (e: Exception) {
+            Log.d(TAG, "logout: Firebase signOut skipped (${e.message})")
+        }
         sessionManager.logout()
     }
 
-    override suspend fun switchDemoRole(role: String): User {
-        val current = sessionManager.getUser()
-        val updated = (current ?: User(
-            uid = "demo_switch",
-            name = "Demo User",
-            email = "demo@apex.edu",
-            studentId = "2026-CS-001"
-        )).copy(role = role)
+    override suspend fun switchDemoRole(role: String): Resource<User> {
+        val credentials = DEMO_ROLE_CREDENTIALS[role]
+        if (credentials == null) {
+            Log.w(TAG, "switchDemoRole: no backend demo credentials configured for role=$role")
+            return Resource.Error("No backend demo credentials configured for role '$role'.")
+        }
+        Log.i(TAG, "switchDemoRole: authenticating demo account ${credentials.first} for role=$role")
+        return login(credentials.first, credentials.second)
+    }
 
-        sessionManager.saveUser(updated)
-        return updated
+    private fun mapHttpError(code: Int, errorBody: String?, fallback: String): String {
+        val detail = extractErrorDetail(errorBody)
+        return when (code) {
+            400 -> detail ?: "Invalid request. Please review your input."
+            401 -> detail ?: "Invalid email or password."
+            403 -> detail ?: "Access denied or account deactivated."
+            404 -> detail ?: "Selected university or department was not found."
+            409 -> detail ?: "An account or record with these details already exists."
+            422 -> detail ?: "Please check all required fields and try again."
+            else -> detail ?: fallback
+        }
+    }
+
+    private fun extractErrorDetail(errorBody: String?): String? {
+        if (errorBody.isNullOrBlank()) return null
+        return try {
+            val json = JSONObject(errorBody)
+            val detailValue = json.opt("detail")
+            when (detailValue) {
+                is String -> detailValue.takeIf { it.isNotBlank() }
+                is JSONArray -> {
+                    val messages = mutableListOf<String>()
+                    for (i in 0 until detailValue.length()) {
+                        val item = detailValue.optJSONObject(i) ?: continue
+                        val msg = item.optString("msg").takeIf { it.isNotBlank() } ?: continue
+                        val loc = item.optJSONArray("loc")
+                        val field = if (loc != null && loc.length() > 0) {
+                            loc.optString(loc.length() - 1)
+                        } else ""
+                        messages.add(if (field.isNotBlank() && field != "body") "$field: $msg" else msg)
+                    }
+                    messages.joinToString("; ").takeIf { it.isNotBlank() }
+                }
+                else -> json.optString("message").takeIf { it.isNotBlank() }
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    companion object {
+        // Authoritative seeded development accounts from backend/scripts/seed_data.py
+        private val DEMO_ROLE_CREDENTIALS = mapOf(
+            User.ROLE_STUDENT to ("alex.cs@apex.edu" to "Student123!"),
+            User.ROLE_TPO_ADMIN to ("tpo@apex.edu" to "TpoPassword123!"),
+            User.ROLE_SUPER_ADMIN to ("superadmin@campusconnect.edu" to "AdminSecure2026!"),
+            User.ROLE_RECRUITER to ("google.recruiter@google.com" to "Recruiter123!")
+        )
     }
 }

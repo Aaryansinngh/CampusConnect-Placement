@@ -152,9 +152,12 @@ async def test_recruiter_drive_creation_and_tpo_approval_pipeline(client: AsyncC
     assert approve_res.status_code == 200
     assert approve_res.json()["status"] == "APPROVED"
 
-    # 5. Student queries drives again: drive MUST NOW be visible
+    # 5. Student queries drives again: drive MUST NOW be visible with company_name
     st_drives_after = (await client.get("/api/placement-drives", headers={"Authorization": f"Bearer {st_token}"})).json()
-    assert any(d["id"] == drive_id for d in st_drives_after)
+    matched = next((d for d in st_drives_after if d["id"] == drive_id), None)
+    assert matched is not None
+    assert matched["company_name"] == "Acme Tech Labs"
+    assert "company_logo_url" in matched
 
 
 @pytest.mark.asyncio

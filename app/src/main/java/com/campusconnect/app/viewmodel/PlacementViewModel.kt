@@ -14,7 +14,10 @@ import com.campusconnect.app.data.repository.PlacementRepository
 import com.campusconnect.app.utils.Resource
 import kotlinx.coroutines.launch
 
-class PlacementViewModel(private val repository: PlacementRepository) : ViewModel() {
+class PlacementViewModel(
+    private val repository: PlacementRepository,
+    private val clockMs: () -> Long = { System.currentTimeMillis() }
+) : ViewModel() {
 
     private val _drives = MutableLiveData<Resource<List<PlacementDriveModel>>>()
     val drives: LiveData<Resource<List<PlacementDriveModel>>> = _drives
@@ -34,10 +37,96 @@ class PlacementViewModel(private val repository: PlacementRepository) : ViewMode
     private val _withdrawState = MutableLiveData<Resource<ApplicationModel>?>()
     val withdrawState: LiveData<Resource<ApplicationModel>?> = _withdrawState
 
-    fun loadPlacementDrives(query: String? = null) {
-        _drives.value = Resource.Loading()
+    private var cachedSnapshot: List<PlacementDriveModel>? = null
+    private var snapshotIsFromCache: Boolean = false
+    private var snapshotNotice: String? = null
+    private var currentQuery: String? = null
+    private var lastFetchTimestampMs: Long = 0L
+    private var isLoadingDrives: Boolean = false
+
+    fun loadPlacementDrives(query: String? = currentQuery, forceRefresh: Boolean = false) {
+        currentQuery = query?.trim()?.takeIf { it.isNotBlank() }
+
+        if (!forceRefresh && isLoadingDrives) {
+            return
+        }
+
+        if (!forceRefresh && cachedSnapshot != null) {
+            emitFilteredSnapshot()
+            return
+        }
+
+        isLoadingDrives = true
+        _drives.value = Resource.Loading(cachedSnapshot?.let { filterSnapshot(it, currentQuery) })
         viewModelScope.launch {
-            _drives.value = repository.getPlacementDrives(query)
+            try {
+                // Fetch full authoritative list once and apply search filtering locally
+                val result = repository.getPlacementDrives(query = null)
+                when (result) {
+                    is Resource.Success -> {
+                        cachedSnapshot = result.data ?: emptyList()
+                        snapshotIsFromCache = result.isFromCache
+                        snapshotNotice = result.message
+                        lastFetchTimestampMs = clockMs()
+                        emitFilteredSnapshot()
+                    }
+                    is Resource.Error -> {
+                        if (result.data == null) {
+                            cachedSnapshot = null
+                        }
+                        _drives.value = Resource.Error(
+                            message = result.message ?: "Failed to load placement drives.",
+                            data = result.data
+                        )
+                    }
+                    is Resource.Loading -> Unit
+                }
+            } finally {
+                isLoadingDrives = false
+            }
+        }
+    }
+
+    fun refreshPlacementDrives() {
+        loadPlacementDrives(query = currentQuery, forceRefresh = true)
+    }
+
+    fun refreshIfStale(minIntervalMs: Long = 3_000L) {
+        if (isLoadingDrives) return
+        val elapsed = clockMs() - lastFetchTimestampMs
+        if (lastFetchTimestampMs == 0L || elapsed >= minIntervalMs) {
+            loadPlacementDrives(query = currentQuery, forceRefresh = true)
+        }
+    }
+
+    fun filterDrivesLocally(query: String?) {
+        currentQuery = query?.trim()?.takeIf { it.isNotBlank() }
+        if (cachedSnapshot != null) {
+            emitFilteredSnapshot()
+        }
+    }
+
+    private fun emitFilteredSnapshot() {
+        val base = cachedSnapshot ?: return
+        _drives.value = Resource.Success(
+            data = filterSnapshot(base, currentQuery),
+            message = snapshotNotice,
+            isFromCache = snapshotIsFromCache
+        )
+    }
+
+    private fun filterSnapshot(
+        drives: List<PlacementDriveModel>,
+        query: String?
+    ): List<PlacementDriveModel> {
+        if (query.isNullOrBlank()) return drives
+        return drives.filter { drive ->
+            drive.jobTitle.contains(query, ignoreCase = true) ||
+                drive.jobDescription.contains(query, ignoreCase = true) ||
+                drive.resolveCompanyName().contains(query, ignoreCase = true) ||
+                (drive.eligibilityCriteria?.requiredSkills?.any {
+                    it.contains(query, ignoreCase = true)
+                } == true)
         }
     }
 

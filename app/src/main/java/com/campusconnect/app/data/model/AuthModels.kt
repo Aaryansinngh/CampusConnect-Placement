@@ -14,6 +14,10 @@ data class LoginRequest(
     @SerializedName("password") val password: String
 )
 
+data class RefreshTokenRequest(
+    @SerializedName("refresh_token") val refreshToken: String
+)
+
 data class StudentRegisterRequest(
     @SerializedName("email") val email: String,
     @SerializedName("password") val password: String,
@@ -37,4 +41,19 @@ data class CurrentUserResponse(
     @SerializedName("is_active") val isActive: Boolean,
     @SerializedName("is_verified") val isVerified: Boolean,
     @SerializedName("student") val student: StudentProfile? = null
+)
+
+data class UniversityModel(
+    @SerializedName("id") val id: String,
+    @SerializedName("name") val name: String,
+    @SerializedName("code") val code: String,
+    @SerializedName("domain") val domain: String? = null,
+    @SerializedName("logo_url") val logoUrl: String? = null
+)
+
+data class DepartmentModel(
+    @SerializedName("id") val id: String,
+    @SerializedName("university_id") val universityId: String,
+    @SerializedName("code") val code: String,
+    @SerializedName("name") val name: String
 )

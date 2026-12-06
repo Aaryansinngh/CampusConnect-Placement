@@ -7,6 +7,7 @@ import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreSettings
 import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.PersistentCacheSettings
 import com.google.firebase.firestore.SetOptions
 import com.google.firebase.storage.FirebaseStorage
 import kotlinx.coroutines.Dispatchers
@@ -32,9 +33,11 @@ object FirebaseManager {
 
     val firestore: FirebaseFirestore by lazy {
         FirebaseFirestore.getInstance().apply {
-            firestoreSettings = FirebaseFirestoreSettings.Builder()
-                .setPersistenceEnabled(true)
-                .build()
+            try {
+                firestoreSettings = FirebaseFirestoreSettings.Builder()
+                    .setLocalCacheSettings(PersistentCacheSettings.newBuilder().build())
+                    .build()
+            } catch (_: Exception) {}
         }
     }
 
@@ -228,14 +231,44 @@ object FirebaseManager {
 
     // --- Placement Drives ---
 
-    suspend fun syncPlacementDrivesToFirestore(drives: List<PlacementDriveModel>) = withContext(Dispatchers.IO) {
+    const val DRIVES_CACHE_TTL_MS = 6L * 60L * 60L * 1000L // 6 hours
+
+    data class CachedDrivesResult(
+        val drives: List<PlacementDriveModel>,
+        val cachedAt: Long?,
+        val isExpired: Boolean = false
+    )
+
+    suspend fun syncPlacementDrivesToFirestore(
+        drives: List<PlacementDriveModel>,
+        universityId: String? = null
+    ) = withContext(Dispatchers.IO) {
+        val collection = firestore.collection(COLLECTION_PLACEMENT_DRIVES)
+        val existingQuery = if (!universityId.isNullOrBlank()) {
+            collection.whereEqualTo("universityId", universityId).get().await()
+        } else {
+            collection.get().await()
+        }
+
+        val liveIds = drives.map { it.id }.toSet()
+        val syncTimestamp = System.currentTimeMillis()
         val batch = firestore.batch()
+
+        // Invalidate/remove stale cached drives that are no longer returned by the backend
+        for (doc in existingQuery.documents) {
+            if (!liveIds.contains(doc.id)) {
+                batch.delete(doc.reference)
+            }
+        }
+
         for (drive in drives) {
-            val docRef = firestore.collection(COLLECTION_PLACEMENT_DRIVES).document(drive.id)
-            val driveMap = hashMapOf(
+            val docRef = collection.document(drive.id)
+            val driveMap = hashMapOf<String, Any>(
                 "id" to drive.id,
-                "companyName" to drive.companyName,
-                "companyLogoUrl" to drive.companyLogoUrl,
+                "universityId" to (drive.universityId.ifBlank { universityId ?: "" }),
+                "companyId" to drive.companyId,
+                "companyName" to drive.resolveCompanyName(),
+                "companyLogoUrl" to (drive.companyLogoUrl ?: ""),
                 "jobTitle" to drive.jobTitle,
                 "jobDescription" to drive.jobDescription,
                 "salaryPackageCtc" to drive.salaryPackageCtc,
@@ -247,25 +280,57 @@ object FirebaseManager {
                 "minCgpa" to (drive.eligibilityCriteria?.minCgpa ?: 0.0),
                 "maxBacklogs" to (drive.eligibilityCriteria?.maxBacklogs ?: 0),
                 "requiredSkills" to (drive.eligibilityCriteria?.requiredSkills ?: emptyList<String>()),
-                "updatedAt" to System.currentTimeMillis()
+                "cachedAt" to syncTimestamp,
+                "updatedAt" to syncTimestamp
             )
             batch.set(docRef, driveMap, SetOptions.merge())
         }
         batch.commit().await()
     }
 
-    suspend fun getPlacementDrivesFromFirestore(): List<PlacementDriveModel> = withContext(Dispatchers.IO) {
+    suspend fun getCachedPlacementDrives(
+        universityId: String? = null,
+        maxAgeMs: Long = DRIVES_CACHE_TTL_MS,
+        nowMs: Long = System.currentTimeMillis()
+    ): CachedDrivesResult = withContext(Dispatchers.IO) {
         val snapshot = firestore.collection(COLLECTION_PLACEMENT_DRIVES)
             .whereIn("status", listOf("APPROVED", "ACTIVE"))
             .get()
             .await()
 
-        snapshot.documents.map { doc ->
+        val validDocs = snapshot.documents.filter { doc ->
+            val docUniv = doc.getString("universityId")
+            universityId.isNullOrBlank() || docUniv.isNullOrBlank() || docUniv == universityId
+        }
+
+        if (validDocs.isEmpty()) {
+            return@withContext CachedDrivesResult(emptyList(), cachedAt = null, isExpired = false)
+        }
+
+        val latestCachedAt = validDocs.mapNotNull { doc ->
+            doc.getLong("cachedAt") ?: doc.getLong("updatedAt")
+        }.maxOrNull()
+
+        if (latestCachedAt == null || (nowMs - latestCachedAt) > maxAgeMs) {
+            return@withContext CachedDrivesResult(
+                drives = emptyList(),
+                cachedAt = latestCachedAt,
+                isExpired = true
+            )
+        }
+
+        val freshDocs = validDocs.filter { doc ->
+            val docTs = doc.getLong("cachedAt") ?: doc.getLong("updatedAt")
+            docTs != null && (nowMs - docTs) <= maxAgeMs
+        }
+
+        val drives = freshDocs.map { doc ->
             PlacementDriveModel(
                 id = doc.getString("id") ?: doc.id,
+                universityId = doc.getString("universityId") ?: "",
                 companyId = doc.getString("companyId") ?: "",
-                companyName = doc.getString("companyName") ?: "Campus Partner",
-                companyLogoUrl = doc.getString("companyLogoUrl") ?: "",
+                companyName = doc.getString("companyName") ?: "Technology Partner",
+                companyLogoUrl = doc.getString("companyLogoUrl")?.takeIf { it.isNotBlank() },
                 jobTitle = doc.getString("jobTitle") ?: "Placement Drive",
                 jobDescription = doc.getString("jobDescription") ?: "",
                 salaryPackageCtc = doc.getString("salaryPackageCtc") ?: "Competitive",
@@ -281,6 +346,12 @@ object FirebaseManager {
                 )
             )
         }
+
+        CachedDrivesResult(drives = drives, cachedAt = latestCachedAt, isExpired = false)
+    }
+
+    suspend fun getPlacementDrivesFromFirestore(): List<PlacementDriveModel> {
+        return getCachedPlacementDrives().drives
     }
 
     // --- Applications ---

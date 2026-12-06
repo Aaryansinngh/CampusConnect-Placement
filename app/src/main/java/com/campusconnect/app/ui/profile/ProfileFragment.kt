@@ -82,14 +82,18 @@ class ProfileFragment : Fragment() {
         }
 
         binding.btnLogout.setOnClickListener {
-            findNavController().navigate(
-                R.id.loginFragment,
-                null,
-                androidx.navigation.NavOptions.Builder()
-                    .setPopUpTo(R.id.nav_graph, true)
-                    .build()
-            )
-            authViewModel.logout()
+            binding.btnLogout.isEnabled = false
+            authViewModel.logout {
+                if (isAdded) {
+                    findNavController().navigate(
+                        R.id.loginFragment,
+                        null,
+                        androidx.navigation.NavOptions.Builder()
+                            .setPopUpTo(R.id.nav_graph, true)
+                            .build()
+                    )
+                }
+            }
         }
     }
 

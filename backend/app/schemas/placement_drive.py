@@ -36,6 +36,9 @@ class PlacementDriveResponse(BaseModel):
     university_id: str
     company_id: str
     created_by_recruiter_id: Optional[str] = None
+    # Company display fields (populated from joined Company relation)
+    company_name: Optional[str] = None
+    company_logo_url: Optional[str] = None
     job_title: str
     job_description: str
     salary_package_ctc: str

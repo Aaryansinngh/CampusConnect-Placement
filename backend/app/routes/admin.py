@@ -1,10 +1,10 @@
 import uuid
-from typing import List, Dict, Any
+from typing import List, Dict, Any, Optional
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, func
 from app.core.database import get_db
-from app.core.dependencies import get_current_active_user, require_roles
+from app.core.dependencies import get_current_active_user, get_optional_current_user, require_roles
 from app.models.user import User, UserRole
 from app.models.university import University
 from app.models.department import Department
@@ -76,11 +76,24 @@ async def create_department(
 
 @router.get("/departments", response_model=List[DepartmentResponse])
 async def list_departments(
-    current_user: User = Depends(get_current_active_user),
+    university_id: Optional[str] = None,
+    university_code: Optional[str] = None,
+    current_user: Optional[User] = Depends(get_optional_current_user),
     db: AsyncSession = Depends(get_db)
 ):
     stmt = select(Department)
-    if current_user.university_id:
+    if university_id:
+        stmt = stmt.where(Department.university_id == university_id)
+    elif university_code:
+        u_res = await db.execute(select(University).where(University.code == university_code.upper().strip()))
+        univ = u_res.scalar_one_or_none()
+        if not univ:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"University with code '{university_code}' not found."
+            )
+        stmt = stmt.where(Department.university_id == univ.id)
+    elif current_user and current_user.university_id:
         stmt = stmt.where(Department.university_id == current_user.university_id)
     res = await db.execute(stmt)
     return res.scalars().all()

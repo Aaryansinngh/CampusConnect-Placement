@@ -28,26 +28,21 @@ def seed_database():
 
     session = SyncSessionLocal()
     try:
-        # Check if already seeded
-        existing_u = session.query(University).filter(University.code == "AIT").first()
-        if existing_u:
-            print("[Seed] Database already seeded. Skipping.")
-            return
+        # 1. Create or retrieve Demo University
+        university = session.query(University).filter(University.code == "AIT").first()
+        if not university:
+            print("[Seed] Creating University...")
+            university = University(
+                id=str(uuid.uuid4()),
+                name="Apex Institute of Technology",
+                code="AIT",
+                domain="apex.edu",
+                logo_url="https://images.unsplash.com/photo-1562774053-701939374585?w=200"
+            )
+            session.add(university)
+            session.flush()
 
-        # 1. Create Demo University
-        print("[Seed] Creating University...")
-        university = University(
-            id=str(uuid.uuid4()),
-            name="Apex Institute of Technology",
-            code="AIT",
-            domain="apex.edu",
-            logo_url="https://images.unsplash.com/photo-1562774053-701939374585?w=200"
-        )
-        session.add(university)
-        session.flush()
-
-        # 2. Create Academic Departments
-        print("[Seed] Creating Departments...")
+        # 2. Create or retrieve Academic Departments
         dept_data = [
             ("CSE", "Computer Science & Engineering"),
             ("IT", "Information Technology"),
@@ -56,41 +51,60 @@ def seed_database():
         ]
         dept_map = {}
         for code, name in dept_data:
-            dept = Department(
+            dept = session.query(Department).filter(
+                Department.university_id == university.id,
+                Department.code == code
+            ).first()
+            if not dept:
+                dept = Department(
+                    id=str(uuid.uuid4()),
+                    university_id=university.id,
+                    code=code,
+                    name=name
+                )
+                session.add(dept)
+                session.flush()
+            dept_map[code] = dept
+
+        # 3. Create or update Super Admin & TPO Admin
+        print("[Seed] Verifying Administrators...")
+        super_admin = session.query(User).filter(User.email == "superadmin@campusconnect.edu").first()
+        if not super_admin:
+            super_admin = User(
                 id=str(uuid.uuid4()),
                 university_id=university.id,
-                code=code,
-                name=name
+                email="superadmin@campusconnect.edu",
+                hashed_password=hash_password("AdminSecure2026!"),
+                role=UserRole.SUPER_ADMIN.value,
+                is_active=True,
+                is_verified=True
             )
-            session.add(dept)
-            dept_map[code] = dept
+            session.add(super_admin)
+        else:
+            super_admin.hashed_password = hash_password("AdminSecure2026!")
+            super_admin.is_active = True
+            super_admin.is_verified = True
+
+        tpo_admin = session.query(User).filter(User.email == "tpo@apex.edu").first()
+        if not tpo_admin:
+            tpo_admin = User(
+                id=str(uuid.uuid4()),
+                university_id=university.id,
+                email="tpo@apex.edu",
+                hashed_password=hash_password("TpoPassword123!"),
+                role=UserRole.TPO_ADMIN.value,
+                is_active=True,
+                is_verified=True
+            )
+            session.add(tpo_admin)
+        else:
+            tpo_admin.hashed_password = hash_password("TpoPassword123!")
+            tpo_admin.is_active = True
+            tpo_admin.is_verified = True
         session.flush()
 
-        # 3. Create Super Admin & TPO Admin
-        print("[Seed] Creating Administrators...")
-        super_admin = User(
-            id=str(uuid.uuid4()),
-            university_id=university.id,
-            email="superadmin@campusconnect.edu",
-            hashed_password=hash_password("AdminSecure2026!"),
-            role=UserRole.SUPER_ADMIN.value,
-            is_active=True,
-            is_verified=True
-        )
-        tpo_admin = User(
-            id=str(uuid.uuid4()),
-            university_id=university.id,
-            email="tpo@apex.edu",
-            hashed_password=hash_password("TpoPassword123!"),
-            role=UserRole.TPO_ADMIN.value,
-            is_active=True,
-            is_verified=True
-        )
-        session.add_all([super_admin, tpo_admin])
-        session.flush()
-
-        # 4. Create Companies & Recruiters
-        print("[Seed] Creating Companies & Recruiters...")
+        # 4. Create or update Companies & Recruiters
+        print("[Seed] Verifying Companies & Recruiters...")
         companies_info = [
             {
                 "name": "Google",
@@ -98,6 +112,7 @@ def seed_database():
                 "site": "https://careers.google.com",
                 "ind": "Technology & AI",
                 "rec_email": "google.recruiter@google.com",
+                "alt_email": "recruiter@google.com",
                 "rec_name": "Sundar Verma",
                 "rec_desig": "Senior Technical Recruiter"
             },
@@ -107,6 +122,7 @@ def seed_database():
                 "site": "https://careers.microsoft.com",
                 "ind": "Cloud Computing & Enterprise Software",
                 "rec_email": "microsoft.recruiter@microsoft.com",
+                "alt_email": "recruiter@microsoft.com",
                 "rec_name": "Ananya Sharma",
                 "rec_desig": "University Talent Acquisition Lead"
             },
@@ -116,6 +132,7 @@ def seed_database():
                 "site": "https://amazon.jobs",
                 "ind": "E-Commerce & Cloud Infrastructure",
                 "rec_email": "amazon.recruiter@amazon.com",
+                "alt_email": "recruiter@amazon.com",
                 "rec_name": "Rohit Nair",
                 "rec_desig": "Campus Hiring Specialist"
             }
@@ -124,43 +141,62 @@ def seed_database():
         recruiter_map = {}
         company_map = {}
         for c in companies_info:
-            comp = Company(
-                id=str(uuid.uuid4()),
-                name=c["name"],
-                logo_url=c["logo"],
-                website=c["site"],
-                industry=c["ind"],
-                description=f"{c['name']} campus recruitment division visiting university placement drives.",
-                verification_status=CompanyVerificationStatus.VERIFIED.value
-            )
-            session.add(comp)
-            session.flush()
+            comp = session.query(Company).filter(Company.name == c["name"]).first()
+            if not comp:
+                comp = Company(
+                    id=str(uuid.uuid4()),
+                    name=c["name"],
+                    logo_url=c["logo"],
+                    website=c["site"],
+                    industry=c["ind"],
+                    description=f"{c['name']} campus recruitment division visiting university placement drives.",
+                    verification_status=CompanyVerificationStatus.VERIFIED.value
+                )
+                session.add(comp)
+                session.flush()
             company_map[c["name"]] = comp
 
-            rec_user = User(
-                id=str(uuid.uuid4()),
-                university_id=None,
-                email=c["rec_email"],
-                hashed_password=hash_password("Recruiter123!"),
-                role=UserRole.RECRUITER.value,
-                is_active=True,
-                is_verified=True
-            )
-            session.add(rec_user)
-            session.flush()
+            # Seed primary recruiter email (e.g. amazon.recruiter@amazon.com)
+            emails_to_seed = [c["rec_email"]]
+            if c.get("alt_email"):
+                emails_to_seed.append(c["alt_email"])
 
-            recruiter = Recruiter(
-                id=str(uuid.uuid4()),
-                user_id=rec_user.id,
-                company_id=comp.id,
-                full_name=c["rec_name"],
-                designation=c["rec_desig"],
-                phone_number="+91 98765 43210",
-                is_approved=True
-            )
-            session.add(recruiter)
-            session.flush()
-            recruiter_map[c["name"]] = recruiter
+            for rec_email in emails_to_seed:
+                rec_user = session.query(User).filter(User.email == rec_email).first()
+                if not rec_user:
+                    rec_user = User(
+                        id=str(uuid.uuid4()),
+                        university_id=None,
+                        email=rec_email,
+                        hashed_password=hash_password("Recruiter123!"),
+                        role=UserRole.RECRUITER.value,
+                        is_active=True,
+                        is_verified=True
+                    )
+                    session.add(rec_user)
+                    session.flush()
+                else:
+                    rec_user.hashed_password = hash_password("Recruiter123!")
+                    rec_user.role = UserRole.RECRUITER.value
+                    rec_user.is_active = True
+                    rec_user.is_verified = True
+
+                recruiter = session.query(Recruiter).filter(Recruiter.user_id == rec_user.id).first()
+                if not recruiter:
+                    recruiter = Recruiter(
+                        id=str(uuid.uuid4()),
+                        user_id=rec_user.id,
+                        company_id=comp.id,
+                        full_name=c["rec_name"],
+                        designation=c["rec_desig"],
+                        phone_number="+91 98765 43210",
+                        is_approved=True
+                    )
+                    session.add(recruiter)
+                    session.flush()
+
+                if rec_email == c["rec_email"]:
+                    recruiter_map[c["name"]] = recruiter
 
         # 5. Create 16 Students across different departments, CGPAs, and backlogs
         print("[Seed] Creating 16 Student Accounts...")
@@ -185,35 +221,44 @@ def seed_database():
 
         created_students = []
         for name, email, reg_no, dept_code, grad_yr, cgpa, backlogs, skills in student_profiles:
-            st_user = User(
-                id=str(uuid.uuid4()),
-                university_id=university.id,
-                email=email,
-                hashed_password=hash_password("Student123!"),
-                role=UserRole.STUDENT.value,
-                is_active=True,
-                is_verified=True
-            )
-            session.add(st_user)
-            session.flush()
+            st_user = session.query(User).filter(User.email == email).first()
+            if not st_user:
+                st_user = User(
+                    id=str(uuid.uuid4()),
+                    university_id=university.id,
+                    email=email,
+                    hashed_password=hash_password("Student123!"),
+                    role=UserRole.STUDENT.value,
+                    is_active=True,
+                    is_verified=True
+                )
+                session.add(st_user)
+                session.flush()
+            else:
+                st_user.hashed_password = hash_password("Student123!")
+                st_user.is_active = True
+                st_user.is_verified = True
 
-            st = Student(
-                id=str(uuid.uuid4()),
-                user_id=st_user.id,
-                university_id=university.id,
-                department_id=dept_map[dept_code].id,
-                full_name=name,
-                registration_number=reg_no,
-                degree="B.Tech",
-                graduation_year=grad_yr,
-                current_cgpa=cgpa,
-                active_backlogs=backlogs,
-                skills=skills,
-                phone_number="+91 99887 76655",
-                resume_url="https://res.cloudinary.com/demo/image/upload/sample_resume.pdf",
-                is_verified=True
-            )
-            session.add(st)
+            st = session.query(Student).filter(Student.user_id == st_user.id).first()
+            if not st:
+                st = Student(
+                    id=str(uuid.uuid4()),
+                    user_id=st_user.id,
+                    university_id=university.id,
+                    department_id=dept_map[dept_code].id,
+                    full_name=name,
+                    registration_number=reg_no,
+                    degree="B.Tech",
+                    graduation_year=grad_yr,
+                    current_cgpa=cgpa,
+                    active_backlogs=backlogs,
+                    skills=skills,
+                    phone_number="+91 99887 76655",
+                    resume_url="https://res.cloudinary.com/demo/image/upload/sample_resume.pdf",
+                    is_verified=True
+                )
+                session.add(st)
+                session.flush()
             created_students.append(st)
 
         session.flush()
@@ -269,73 +314,95 @@ def seed_database():
         for d in drives_data:
             comp = company_map[d["comp"]]
             rec = recruiter_map[d["comp"]]
-            deadline = datetime.now(timezone.utc) + timedelta(days=d["days_ahead"])
+            existing_drive = session.query(PlacementDrive).filter(
+                PlacementDrive.company_id == comp.id,
+                PlacementDrive.job_title == d["title"]
+            ).first()
 
-            drive = PlacementDrive(
-                id=str(uuid.uuid4()),
-                university_id=university.id,
-                company_id=comp.id,
-                created_by_recruiter_id=rec.id,
-                job_title=d["title"],
-                job_description=d["desc"],
-                salary_package_ctc=d["ctc"],
-                job_location=d["loc"],
-                employment_type=EmploymentType.FULL_TIME.value,
-                vacancies=d["vacancies"],
-                status=DriveStatus.ACTIVE.value,
-                application_deadline=deadline
-            )
-            session.add(drive)
-            session.flush()
+            if not existing_drive:
+                deadline = datetime.now(timezone.utc) + timedelta(days=d["days_ahead"])
+                drive = PlacementDrive(
+                    id=str(uuid.uuid4()),
+                    university_id=university.id,
+                    company_id=comp.id,
+                    created_by_recruiter_id=rec.id,
+                    job_title=d["title"],
+                    job_description=d["desc"],
+                    salary_package_ctc=d["ctc"],
+                    job_location=d["loc"],
+                    employment_type=EmploymentType.FULL_TIME.value,
+                    vacancies=d["vacancies"],
+                    status=DriveStatus.ACTIVE.value,
+                    application_deadline=deadline
+                )
+                session.add(drive)
+                session.flush()
 
-            # Map department codes to IDs
-            eligible_dept_ids = [dept_map[code].id for code in d["dept_codes"] if code in dept_map]
+                eligible_dept_ids = [dept_map[code].id for code in d["dept_codes"] if code in dept_map]
 
-            crit = EligibilityCriteria(
-                id=str(uuid.uuid4()),
-                drive_id=drive.id,
-                min_cgpa=d["min_cgpa"],
-                max_backlogs=d["max_backlogs"],
-                eligible_department_ids=eligible_dept_ids,
-                eligible_graduation_years=d["years"],
-                required_skills=d["skills"],
-                min_attendance_percentage=75.0
-            )
-            session.add(crit)
-            created_drives.append(drive)
+                crit = EligibilityCriteria(
+                    id=str(uuid.uuid4()),
+                    drive_id=drive.id,
+                    min_cgpa=d["min_cgpa"],
+                    max_backlogs=d["max_backlogs"],
+                    eligible_department_ids=eligible_dept_ids,
+                    eligible_graduation_years=d["years"],
+                    required_skills=d["skills"],
+                    min_attendance_percentage=75.0
+                )
+                session.add(crit)
+                created_drives.append(drive)
+            else:
+                created_drives.append(existing_drive)
 
         session.flush()
 
         # 7. Create Sample Initial Applications
         print("[Seed] Creating Sample Applications...")
-        # Alex Johnson applied to Google SDE
-        app1 = Application(
-            id=str(uuid.uuid4()),
-            drive_id=created_drives[0].id,
-            student_id=created_students[0].id,
-            status=ApplicationStatus.SHORTLISTED.value
-        )
-        # Priya Nair applied to Microsoft Cloud
-        app2 = Application(
-            id=str(uuid.uuid4()),
-            drive_id=created_drives[1].id,
-            student_id=created_students[1].id,
-            status=ApplicationStatus.APPLIED.value
-        )
-        session.add_all([app1, app2])
+        if len(created_drives) >= 2 and len(created_students) >= 2:
+            existing_app1 = session.query(Application).filter(
+                Application.drive_id == created_drives[0].id,
+                Application.student_id == created_students[0].id
+            ).first()
+            if not existing_app1:
+                app1 = Application(
+                    id=str(uuid.uuid4()),
+                    drive_id=created_drives[0].id,
+                    student_id=created_students[0].id,
+                    status=ApplicationStatus.SHORTLISTED.value
+                )
+                session.add(app1)
+
+            existing_app2 = session.query(Application).filter(
+                Application.drive_id == created_drives[1].id,
+                Application.student_id == created_students[1].id
+            ).first()
+            if not existing_app2:
+                app2 = Application(
+                    id=str(uuid.uuid4()),
+                    drive_id=created_drives[1].id,
+                    student_id=created_students[1].id,
+                    status=ApplicationStatus.APPLIED.value
+                )
+                session.add(app2)
 
         # 8. Create Campus Announcement
         print("[Seed] Creating Campus Announcements...")
-        announcement = Announcement(
-            id=str(uuid.uuid4()),
-            university_id=university.id,
-            created_by=tpo_admin.id,
-            title="Campus Placement Season 2026 Inauguration",
-            content="Welcome graduating batch of 2026. Top tier recruitment drives from Google, Microsoft, and Amazon are now live on CampusConnect. Verify your resumes and ensure your profile information is up to date.",
-            target_departments=[],
-            target_batches=[2026]
-        )
-        session.add(announcement)
+        existing_announcement = session.query(Announcement).filter(
+            Announcement.university_id == university.id,
+            Announcement.title == "Campus Placement Season 2026 Inauguration"
+        ).first()
+        if not existing_announcement:
+            announcement = Announcement(
+                id=str(uuid.uuid4()),
+                university_id=university.id,
+                created_by=tpo_admin.id,
+                title="Campus Placement Season 2026 Inauguration",
+                content="Welcome graduating batch of 2026. Top tier recruitment drives from Google, Microsoft, and Amazon are now live on CampusConnect. Verify your resumes and ensure your profile information is up to date.",
+                target_departments=[],
+                target_batches=[2026]
+            )
+            session.add(announcement)
 
         session.commit()
         print("[Seed] SUCCESS: Database successfully seeded with demo university, administrators, recruiters, 16 students, and placement drives!")

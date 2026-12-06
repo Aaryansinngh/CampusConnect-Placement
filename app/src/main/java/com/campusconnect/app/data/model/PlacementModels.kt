@@ -41,6 +41,9 @@ data class PlacementDriveModel(
     @SerializedName("id") val id: String = "",
     @SerializedName("university_id") val universityId: String = "",
     @SerializedName("company_id") val companyId: String = "",
+    // Company display fields returned directly by backend (nullable for JSON null-safety)
+    @SerializedName("company_name") val companyName: String? = "Technology Partner",
+    @SerializedName("company_logo_url") val companyLogoUrl: String? = null,
     @SerializedName("job_title") val jobTitle: String = "",
     @SerializedName("job_description") val jobDescription: String = "",
     @SerializedName("salary_package_ctc") val salaryPackageCtc: String = "",
@@ -50,11 +53,12 @@ data class PlacementDriveModel(
     @SerializedName("status") val status: String = "ACTIVE",
     @SerializedName("application_deadline") val applicationDeadline: String = "",
     @SerializedName("eligibility_criteria") val eligibilityCriteria: EligibilityCriteriaModel? = null,
-    // Client-side transient helpers for company display
-    var companyName: String = "Technology Partner",
-    var companyLogoUrl: String = "",
+    // Transient client-side helper (not from JSON)
     var isStudentEligible: Boolean? = null
-) : Serializable
+) : Serializable {
+    fun resolveCompanyName(): String =
+        companyName?.takeIf { it.isNotBlank() } ?: "Technology Partner"
+}
 
 data class EligibilityCheckResult(
     @SerializedName("is_eligible") val isEligible: Boolean = false,

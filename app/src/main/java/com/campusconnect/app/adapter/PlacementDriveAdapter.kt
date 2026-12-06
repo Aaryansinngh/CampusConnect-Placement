@@ -1,10 +1,10 @@
 package com.campusconnect.app.adapter
 
-import android.content.Context
-import android.graphics.Color
 import android.view.LayoutInflater
 import android.view.ViewGroup
 import androidx.core.content.ContextCompat
+import androidx.recyclerview.widget.DiffUtil
+import androidx.recyclerview.widget.ListAdapter
 import androidx.recyclerview.widget.RecyclerView
 import com.bumptech.glide.Glide
 import com.campusconnect.app.R
@@ -13,14 +13,7 @@ import com.campusconnect.app.databinding.ItemPlacementDriveBinding
 
 class PlacementDriveAdapter(
     private val onDriveClick: (PlacementDriveModel) -> Unit
-) : RecyclerView.Adapter<PlacementDriveAdapter.DriveViewHolder>() {
-
-    private var drives: List<PlacementDriveModel> = emptyList()
-
-    fun submitList(newList: List<PlacementDriveModel>) {
-        drives = newList
-        notifyDataSetChanged()
-    }
+) : ListAdapter<PlacementDriveModel, PlacementDriveAdapter.DriveViewHolder>(DriveDiffCallback) {
 
     inner class DriveViewHolder(val binding: ItemPlacementDriveBinding) :
         RecyclerView.ViewHolder(binding.root)
@@ -35,15 +28,15 @@ class PlacementDriveAdapter(
     }
 
     override fun onBindViewHolder(holder: DriveViewHolder, position: Int) {
-        val drive = drives[position]
+        val drive = getItem(position)
         val context = holder.itemView.context
 
         with(holder.binding) {
             tvJobTitle.text = drive.jobTitle
-            tvCompanyName.text = drive.companyName
+            tvCompanyName.text = drive.resolveCompanyName()
             tvSalaryBadge.text = drive.salaryPackageCtc
             tvLocation.text = "📍 ${drive.jobLocation}"
-            
+
             val minCgpa = drive.eligibilityCriteria?.minCgpa ?: 6.0
             tvMinCgpa.text = "🎓 Min CGPA: $minCgpa"
 
@@ -73,9 +66,10 @@ class PlacementDriveAdapter(
                 }
             }
 
-            if (drive.companyLogoUrl.isNotBlank()) {
+            val logoUrl = drive.companyLogoUrl
+            if (!logoUrl.isNullOrBlank()) {
                 Glide.with(context)
-                    .load(drive.companyLogoUrl)
+                    .load(logoUrl)
                     .placeholder(R.drawable.ic_logo)
                     .error(R.drawable.ic_logo)
                     .into(ivCompanyLogo)
@@ -89,5 +83,11 @@ class PlacementDriveAdapter(
         }
     }
 
-    override fun getItemCount(): Int = drives.size
+    private object DriveDiffCallback : DiffUtil.ItemCallback<PlacementDriveModel>() {
+        override fun areItemsTheSame(oldItem: PlacementDriveModel, newItem: PlacementDriveModel): Boolean =
+            oldItem.id == newItem.id
+
+        override fun areContentsTheSame(oldItem: PlacementDriveModel, newItem: PlacementDriveModel): Boolean =
+            oldItem == newItem
+    }
 }

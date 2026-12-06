@@ -12,18 +12,22 @@ class SessionManager(context: Context) {
         context.getSharedPreferences("campus_connect_prefs", Context.MODE_PRIVATE)
     private val gson = Gson()
 
+    @Synchronized
     fun saveAuthTokens(accessToken: String, refreshToken: String) {
         prefs.edit().apply {
             putString(KEY_ACCESS_TOKEN, accessToken)
             putString(KEY_REFRESH_TOKEN, refreshToken)
-            apply()
+            commit()
         }
     }
 
+    @Synchronized
     fun getAccessToken(): String? = prefs.getString(KEY_ACCESS_TOKEN, null)
 
+    @Synchronized
     fun getRefreshToken(): String? = prefs.getString(KEY_REFRESH_TOKEN, null)
 
+    @Synchronized
     fun saveUser(user: User) {
         prefs.edit().apply {
             putString(KEY_UID, user.uid)
@@ -67,12 +71,14 @@ class SessionManager(context: Context) {
         }
     }
 
+    @Synchronized
     fun isLoggedIn(): Boolean {
         return prefs.getBoolean(KEY_IS_LOGGED_IN, false)
     }
 
+    @Synchronized
     fun logout() {
-        prefs.edit().clear().apply()
+        prefs.edit().clear().commit()
     }
 
     companion object {

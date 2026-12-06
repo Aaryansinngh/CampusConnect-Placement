@@ -135,16 +135,20 @@ This document tracks progress, status, deliverables, and test scenarios across a
 
 ## 🚀 Execution & Demo Credentials
 
-### TPO Admin & Super Admin Portal:
-- **URL**: `http://127.0.0.1:5173/admin/login`
-- **TPO Admin**: `tpo@apex.edu` / `Admin@1234`
-- **Super Admin**: `superadmin@campusconnect.edu` / `Super@1234`
-
 ### Recruiter Web Portal:
-- **URL**: `http://127.0.0.1:5173/login`
-- **Google Recruiter**: `recruiter@google.com` / `Recruiter@1234`
-- **Microsoft Recruiter**: `recruiter@microsoft.com` / `Recruiter@1234`
-- **Amazon Recruiter**: `recruiter@amazon.com` / `Recruiter@1234`
+- **URL**: `http://localhost:3000/recruiter/login` (or `http://localhost:5173/recruiter/login`)
+- **Amazon Recruiter**: `amazon.recruiter@amazon.com` (or alias `recruiter@amazon.com`) / `Recruiter123!`
+- **Google Recruiter**: `google.recruiter@google.com` (or alias `recruiter@google.com`) / `Recruiter123!`
+- **Microsoft Recruiter**: `microsoft.recruiter@microsoft.com` (or alias `recruiter@microsoft.com`) / `Recruiter123!`
+
+### TPO Admin & Super Admin Portal:
+- **URL**: `http://localhost:3000/admin/login` (or `http://localhost:5173/admin/login`)
+- **TPO Admin**: `tpo@apex.edu` / `TpoPassword123!`
+- **Super Admin**: `superadmin@campusconnect.edu` / `AdminSecure2026!`
+
+### Student Demo Accounts:
+- **Student (CSE)**: `alex.cs@apex.edu` / `Student123!`
+- **Student (IT)**: `priya.it@apex.edu` / `Student123!`
 
 ### Student Android Application:
 - **Backend Host (Emulator)**: `http://10.0.2.2:8000/api/`

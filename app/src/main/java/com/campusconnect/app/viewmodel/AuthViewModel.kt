@@ -4,6 +4,9 @@ import androidx.lifecycle.LiveData
 import androidx.lifecycle.MutableLiveData
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.campusconnect.app.data.model.DepartmentModel
+import com.campusconnect.app.data.model.StudentRegisterRequest
+import com.campusconnect.app.data.model.UniversityModel
 import com.campusconnect.app.data.model.User
 import com.campusconnect.app.data.repository.AuthRepository
 import com.campusconnect.app.utils.Resource
@@ -19,16 +22,27 @@ class AuthViewModel(private val authRepository: AuthRepository) : ViewModel() {
     private val _sessionChecked = MutableLiveData(false)
     val sessionChecked: LiveData<Boolean> = _sessionChecked
 
+    private val _universities = MutableLiveData<Resource<List<UniversityModel>>>()
+    val universities: LiveData<Resource<List<UniversityModel>>> = _universities
+
+    private val _departments = MutableLiveData<Resource<List<DepartmentModel>>>()
+    val departments: LiveData<Resource<List<DepartmentModel>>> = _departments
+
+    private var isCheckingSession = false
+
     init {
         checkCurrentUser()
     }
 
     fun checkCurrentUser() {
+        if (isCheckingSession) return
+        isCheckingSession = true
         viewModelScope.launch {
             _sessionChecked.value = false
             try {
                 _currentUser.value = authRepository.getCurrentUser()
             } finally {
+                isCheckingSession = false
                 _sessionChecked.value = true
             }
         }
@@ -45,10 +59,10 @@ class AuthViewModel(private val authRepository: AuthRepository) : ViewModel() {
         }
     }
 
-    fun signup(name: String, email: String, pass: String, studentId: String) {
+    fun signup(request: StudentRegisterRequest) {
         _authState.value = Resource.Loading()
         viewModelScope.launch {
-            val result = authRepository.signup(name, email, pass, studentId)
+            val result = authRepository.signup(request)
             _authState.value = result
             if (result is Resource.Success) {
                 _currentUser.value = result.data
@@ -56,19 +70,36 @@ class AuthViewModel(private val authRepository: AuthRepository) : ViewModel() {
         }
     }
 
-    fun logout() {
+    fun loadUniversities() {
+        _universities.value = Resource.Loading()
+        viewModelScope.launch {
+            _universities.value = authRepository.getUniversities()
+        }
+    }
+
+    fun loadDepartments(universityId: String? = null, universityCode: String? = null) {
+        _departments.value = Resource.Loading()
+        viewModelScope.launch {
+            _departments.value = authRepository.getDepartments(universityId, universityCode)
+        }
+    }
+
+    fun logout(onComplete: (() -> Unit)? = null) {
         viewModelScope.launch {
             authRepository.logout()
             _currentUser.value = null
+            onComplete?.invoke()
         }
     }
 
     fun switchDemoRole(role: String) {
+        _authState.value = Resource.Loading()
         viewModelScope.launch {
-            val user = authRepository.switchDemoRole(role)
-            _currentUser.value = user
-            _authState.value = Resource.Success(user)
+            val result = authRepository.switchDemoRole(role)
+            _authState.value = result
+            if (result is Resource.Success) {
+                _currentUser.value = result.data
+            }
         }
     }
 }
-

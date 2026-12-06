@@ -9,6 +9,7 @@ import android.view.ViewGroup
 import android.widget.Toast
 import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
+import androidx.navigation.NavOptions
 import androidx.navigation.fragment.findNavController
 import com.campusconnect.app.R
 import com.campusconnect.app.data.model.User
@@ -86,22 +87,29 @@ class LoginFragment : Fragment() {
         }
 
         binding.btnDemoStudent.setOnClickListener {
-            binding.btnLogin.isEnabled = false
+            setAuthButtonsEnabled(false)
             binding.btnLogin.text = "Signing In (Student)..."
             authViewModel.switchDemoRole(User.ROLE_STUDENT)
         }
 
         binding.btnDemoAdmin.setOnClickListener {
-            binding.btnLogin.isEnabled = false
+            setAuthButtonsEnabled(false)
             binding.btnLogin.text = "Signing In (TPO Admin)..."
-            authViewModel.switchDemoRole(User.ROLE_CLUB_ADMIN)
+            authViewModel.switchDemoRole(User.ROLE_TPO_ADMIN)
         }
 
         binding.btnDemoSuper.setOnClickListener {
-            binding.btnLogin.isEnabled = false
+            setAuthButtonsEnabled(false)
             binding.btnLogin.text = "Signing In (Super Admin)..."
             authViewModel.switchDemoRole(User.ROLE_SUPER_ADMIN)
         }
+    }
+
+    private fun setAuthButtonsEnabled(enabled: Boolean) {
+        binding.btnLogin.isEnabled = enabled
+        binding.btnDemoStudent.isEnabled = enabled
+        binding.btnDemoAdmin.isEnabled = enabled
+        binding.btnDemoSuper.isEnabled = enabled
     }
 
     private fun observeViewModel() {
@@ -109,22 +117,44 @@ class LoginFragment : Fragment() {
             when (result) {
                 is Resource.Loading -> {
                     binding.tvError.visibility = View.GONE
-                    binding.btnLogin.isEnabled = false
-                    binding.btnLogin.text = "Signing In..."
+                    setAuthButtonsEnabled(false)
+                    if (binding.btnLogin.text == getString(R.string.login)) {
+                        binding.btnLogin.text = "Signing In..."
+                    }
                 }
                 is Resource.Success -> {
-                    binding.btnLogin.isEnabled = true
+                    setAuthButtonsEnabled(true)
                     binding.btnLogin.text = getString(R.string.login)
-                    findNavController().navigate(R.id.action_login_to_home)
+                    navigateForRole(result.data?.role)
                 }
                 is Resource.Error -> {
-                    binding.btnLogin.isEnabled = true
+                    setAuthButtonsEnabled(true)
                     binding.btnLogin.text = getString(R.string.login)
                     binding.tvError.text = result.message ?: "Authentication failed. Please check credentials."
                     binding.tvError.visibility = View.VISIBLE
                     Snackbar.make(binding.root, result.message ?: "Login failed", Snackbar.LENGTH_LONG).show()
                 }
             }
+        }
+    }
+
+    private fun navigateForRole(role: String?) {
+        val navController = findNavController()
+        if (navController.currentDestination?.id != R.id.loginFragment) return
+
+        val popLoginOptions = NavOptions.Builder()
+            .setPopUpTo(R.id.loginFragment, true)
+            .build()
+
+        when (role) {
+            User.ROLE_SUPER_ADMIN ->
+                navController.navigate(R.id.superAdminDashboardFragment, null, popLoginOptions)
+            User.ROLE_TPO_ADMIN, User.ROLE_CLUB_ADMIN ->
+                navController.navigate(R.id.adminDashboardFragment, null, popLoginOptions)
+            User.ROLE_RECRUITER ->
+                navController.navigate(R.id.placementDrivesFragment, null, popLoginOptions)
+            else ->
+                navController.navigate(R.id.action_login_to_home)
         }
     }
 

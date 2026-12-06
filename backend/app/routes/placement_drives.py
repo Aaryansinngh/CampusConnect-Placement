@@ -19,6 +19,28 @@ from app.schemas.placement_drive import (
 router = APIRouter(prefix="/placement-drives", tags=["Placement Drives"])
 
 
+def _drive_to_response(drive: PlacementDrive) -> PlacementDriveResponse:
+    """Build a PlacementDriveResponse that includes company display fields."""
+    data = {
+        "id": drive.id,
+        "university_id": drive.university_id,
+        "company_id": drive.company_id,
+        "created_by_recruiter_id": drive.created_by_recruiter_id,
+        "company_name": drive.company.name if drive.company else "Unknown Company",
+        "company_logo_url": drive.company.logo_url if drive.company else None,
+        "job_title": drive.job_title,
+        "job_description": drive.job_description,
+        "salary_package_ctc": drive.salary_package_ctc,
+        "job_location": drive.job_location,
+        "employment_type": drive.employment_type,
+        "vacancies": drive.vacancies,
+        "status": drive.status,
+        "application_deadline": drive.application_deadline,
+        "eligibility_criteria": drive.eligibility_criteria,
+    }
+    return PlacementDriveResponse.model_validate(data)
+
+
 @router.get("", response_model=List[PlacementDriveResponse])
 @router.get("/", response_model=List[PlacementDriveResponse])
 async def list_placement_drives(
@@ -26,7 +48,13 @@ async def list_placement_drives(
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db)
 ):
-    stmt = select(PlacementDrive).options(selectinload(PlacementDrive.eligibility_criteria))
+    stmt = (
+        select(PlacementDrive)
+        .options(
+            selectinload(PlacementDrive.eligibility_criteria),
+            selectinload(PlacementDrive.company),
+        )
+    )
 
     # University multi-tenant filter: Users can only see drives for their university
     if current_user.university_id:
@@ -38,9 +66,10 @@ async def list_placement_drives(
     elif status_filter:
         stmt = stmt.where(PlacementDrive.status == status_filter.upper())
 
+    stmt = stmt.order_by(PlacementDrive.created_at.desc())
     res = await db.execute(stmt)
     drives = res.scalars().all()
-    return drives
+    return [_drive_to_response(d) for d in drives]
 
 
 @router.post("", response_model=PlacementDriveResponse, status_code=status.HTTP_201_CREATED)
@@ -117,10 +146,17 @@ async def create_placement_drive(
 
     await db.commit()
 
-    # Re-fetch with relationship loaded
-    stmt = select(PlacementDrive).options(selectinload(PlacementDrive.eligibility_criteria)).where(PlacementDrive.id == drive_id)
+    # Re-fetch with relationships loaded
+    stmt = (
+        select(PlacementDrive)
+        .options(
+            selectinload(PlacementDrive.eligibility_criteria),
+            selectinload(PlacementDrive.company),
+        )
+        .where(PlacementDrive.id == drive_id)
+    )
     created_drive = (await db.execute(stmt)).scalar_one()
-    return created_drive
+    return _drive_to_response(created_drive)
 
 
 @router.get("/{drive_id}", response_model=PlacementDriveResponse)
@@ -129,7 +165,14 @@ async def get_placement_drive(
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db)
 ):
-    stmt = select(PlacementDrive).options(selectinload(PlacementDrive.eligibility_criteria)).where(PlacementDrive.id == drive_id)
+    stmt = (
+        select(PlacementDrive)
+        .options(
+            selectinload(PlacementDrive.eligibility_criteria),
+            selectinload(PlacementDrive.company),
+        )
+        .where(PlacementDrive.id == drive_id)
+    )
     res = await db.execute(stmt)
     drive = res.scalar_one_or_none()
     if not drive:
@@ -138,7 +181,7 @@ async def get_placement_drive(
     if current_user.university_id and str(drive.university_id) != str(current_user.university_id):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied to drive from another university.")
 
-    return drive
+    return _drive_to_response(drive)
 
 
 @router.put("/{drive_id}/status", response_model=PlacementDriveResponse)
@@ -148,7 +191,14 @@ async def update_drive_status(
     current_user: User = Depends(require_roles(UserRole.TPO_ADMIN, UserRole.SUPER_ADMIN)),
     db: AsyncSession = Depends(get_db)
 ):
-    stmt = select(PlacementDrive).options(selectinload(PlacementDrive.eligibility_criteria)).where(PlacementDrive.id == drive_id)
+    stmt = (
+        select(PlacementDrive)
+        .options(
+            selectinload(PlacementDrive.eligibility_criteria),
+            selectinload(PlacementDrive.company),
+        )
+        .where(PlacementDrive.id == drive_id)
+    )
     res = await db.execute(stmt)
     drive = res.scalar_one_or_none()
     if not drive:
@@ -157,4 +207,15 @@ async def update_drive_status(
     drive.status = payload.status.upper()
     await db.commit()
     await db.refresh(drive)
-    return drive
+
+    # Refresh with relations after commit
+    stmt2 = (
+        select(PlacementDrive)
+        .options(
+            selectinload(PlacementDrive.eligibility_criteria),
+            selectinload(PlacementDrive.company),
+        )
+        .where(PlacementDrive.id == drive_id)
+    )
+    updated_drive = (await db.execute(stmt2)).scalar_one()
+    return _drive_to_response(updated_drive)

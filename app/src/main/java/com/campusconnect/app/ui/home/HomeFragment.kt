@@ -118,10 +118,17 @@ class HomeFragment : Fragment() {
 
         homeViewModel.placementDrives.observe(viewLifecycleOwner) { result ->
             binding.swipeRefreshHome.isRefreshing = false
-            if (result is Resource.Success) {
-                val drives = result.data ?: emptyList()
-                binding.tvActiveDrivesCount.text = "${drives.size} Active"
-                placementDriveAdapter.submitList(drives.take(3))
+            when (result) {
+                is Resource.Loading -> Unit
+                is Resource.Success -> {
+                    val drives = result.data ?: emptyList()
+                    val suffix = if (result.isFromCache) " (Cached)" else ""
+                    binding.tvActiveDrivesCount.text = "${drives.size} Active$suffix"
+                    placementDriveAdapter.submitList(drives.take(3))
+                }
+                is Resource.Error -> {
+                    binding.tvActiveDrivesCount.text = "Sync Error"
+                }
             }
         }
 

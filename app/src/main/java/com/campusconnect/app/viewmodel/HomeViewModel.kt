@@ -38,10 +38,6 @@ class HomeViewModel(
     private val _selectedCategory = MutableLiveData("All")
     val selectedCategory: LiveData<String> = _selectedCategory
 
-    init {
-        loadPlacementDashboard()
-    }
-
     fun loadPlacementDashboard() {
         _studentProfile.value = Resource.Loading()
         _placementDrives.value = Resource.Loading()
