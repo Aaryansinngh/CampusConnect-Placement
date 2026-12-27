@@ -76,6 +76,14 @@ async def override_get_db():
 app.dependency_overrides[get_db] = override_get_db
 
 
+@pytest.fixture(autouse=True)
+def _reset_rate_limiter():
+    from app.core.rate_limit import reset_rate_limits
+    reset_rate_limits()
+    yield
+    reset_rate_limits()
+
+
 @pytest_asyncio.fixture
 async def client():
     transport = ASGITransport(app=app)

@@ -1,15 +1,17 @@
 import uuid
+from typing import Optional
 from datetime import datetime, timezone
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import select, func
 from app.core.database import get_db
 from app.core.security import (
     hash_password, verify_password,
     create_access_token, create_refresh_token,
-    decode_token, revoke_token
+    decode_token, is_token_revoked_in_db, revoke_token_in_db
 )
-from app.core.dependencies import get_current_active_user, require_roles
+from app.core.rate_limit import enforce_auth_rate_limit
+from app.core.dependencies import get_current_active_user, require_roles, oauth2_scheme
 from app.models.user import User, UserRole
 from app.models.university import University
 from app.models.department import Department
@@ -25,9 +27,15 @@ router = APIRouter(prefix="/auth", tags=["Authentication"])
 
 
 @router.post("/register/student", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
-async def register_student(payload: StudentRegisterRequest, db: AsyncSession = Depends(get_db)):
-    # 1. Check if email already registered
-    stmt = select(User).where(User.email == payload.email)
+async def register_student(
+    payload: StudentRegisterRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db)
+):
+    enforce_auth_rate_limit(request, "register_student")
+    normalized_email = payload.email.lower().strip()
+    # 1. Check if email already registered (case-insensitive)
+    stmt = select(User).where(func.lower(User.email) == normalized_email)
     res = await db.execute(stmt)
     if res.scalar_one_or_none():
         raise HTTPException(
@@ -107,8 +115,14 @@ async def register_student(payload: StudentRegisterRequest, db: AsyncSession = D
 
 
 @router.post("/register/recruiter", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
-async def register_recruiter(payload: RecruiterRegisterRequest, db: AsyncSession = Depends(get_db)):
-    stmt = select(User).where(User.email == payload.email)
+async def register_recruiter(
+    payload: RecruiterRegisterRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db)
+):
+    enforce_auth_rate_limit(request, "register_recruiter")
+    normalized_email = payload.email.lower().strip()
+    stmt = select(User).where(func.lower(User.email) == normalized_email)
     res = await db.execute(stmt)
     if res.scalar_one_or_none():
         raise HTTPException(
@@ -168,7 +182,7 @@ async def create_tpo_account(
     current_user: User = Depends(require_roles(UserRole.SUPER_ADMIN)),
     db: AsyncSession = Depends(get_db)
 ):
-    stmt = select(User).where(User.email == payload.email)
+    stmt = select(User).where(func.lower(User.email) == payload.email.lower().strip())
     res = await db.execute(stmt)
     if res.scalar_one_or_none():
         raise HTTPException(
@@ -200,8 +214,9 @@ async def create_tpo_account(
 
 
 @router.post("/login", response_model=TokenResponse)
-async def login(payload: LoginRequest, db: AsyncSession = Depends(get_db)):
-    stmt = select(User).where(User.email == payload.email.lower().strip())
+async def login(payload: LoginRequest, request: Request, db: AsyncSession = Depends(get_db)):
+    enforce_auth_rate_limit(request, "login")
+    stmt = select(User).where(func.lower(User.email) == payload.email.lower().strip())
     res = await db.execute(stmt)
     user = res.scalar_one_or_none()
 
@@ -240,8 +255,12 @@ async def refresh_access_token(payload: RefreshTokenRequest, db: AsyncSession = 
     try:
         decoded = decode_token(payload.refresh_token)
         if decoded.get("type") != "refresh":
-            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid token type.")
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token type.")
+        if await is_token_revoked_in_db(db, decoded.get("jti")):
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Refresh token has been revoked.")
         user_id = decoded.get("sub")
+    except HTTPException:
+        raise
     except Exception:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired refresh token.")
 
@@ -251,6 +270,9 @@ async def refresh_access_token(payload: RefreshTokenRequest, db: AsyncSession = 
     if not user or not user.is_active:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found or inactive.")
 
+    # Revoke the consumed refresh token to prevent replay
+    await revoke_token_in_db(db, payload.refresh_token, decoded)
+
     token_data = {
         "sub": str(user.id),
         "email": user.email,
@@ -259,6 +281,7 @@ async def refresh_access_token(payload: RefreshTokenRequest, db: AsyncSession = 
     }
     access_token = create_access_token(token_data)
     new_refresh_token = create_refresh_token({"sub": str(user.id)})
+    await db.commit()
 
     return TokenResponse(
         access_token=access_token,
@@ -270,9 +293,15 @@ async def refresh_access_token(payload: RefreshTokenRequest, db: AsyncSession = 
 
 @router.post("/logout", status_code=status.HTTP_200_OK)
 async def logout(
-    current_user: User = Depends(get_current_active_user)
+    payload: Optional[RefreshTokenRequest] = None,
+    token: str = Depends(oauth2_scheme),
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
 ):
-    # Blacklist current session
+    await revoke_token_in_db(db, token)
+    if payload and payload.refresh_token:
+        await revoke_token_in_db(db, payload.refresh_token)
+    await db.commit()
     return {"message": "Logged out successfully."}
 
 

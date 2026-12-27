@@ -6,6 +6,7 @@ import com.campusconnect.app.BuildConfig
 import com.campusconnect.app.data.firebase.FirebaseManager
 import com.campusconnect.app.data.model.DepartmentModel
 import com.campusconnect.app.data.model.LoginRequest
+import com.campusconnect.app.data.model.RefreshTokenRequest
 import com.campusconnect.app.data.model.StudentProfile
 import com.campusconnect.app.data.model.StudentRegisterRequest
 import com.campusconnect.app.data.model.UniversityModel
@@ -295,7 +296,8 @@ class AuthRepositoryImpl internal constructor(
 
     override suspend fun logout() = withContext(Dispatchers.IO) {
         try {
-            apiService.logout()
+            val refreshToken = sessionManager.getRefreshToken()
+            apiService.logout(refreshToken?.takeIf { it.isNotBlank() }?.let { RefreshTokenRequest(it) })
         } catch (e: Exception) {
             Log.d(TAG, "logout: backend logout skipped (${e.message})")
         }
@@ -329,6 +331,7 @@ class AuthRepositoryImpl internal constructor(
             404 -> detail ?: "Selected university or department was not found."
             409 -> detail ?: "An account or record with these details already exists."
             422 -> detail ?: "Please check all required fields and try again."
+            429 -> detail ?: "Too many attempts. Please wait a minute and try again."
             else -> detail ?: fallback
         }
     }

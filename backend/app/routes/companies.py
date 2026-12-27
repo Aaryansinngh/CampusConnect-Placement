@@ -81,7 +81,7 @@ async def get_company(
 async def verify_company(
     company_id: str,
     payload: CompanyUpdate,
-    current_user: User = Depends(require_roles(UserRole.TPO_ADMIN, UserRole.SUPER_ADMIN)),
+    current_user: User = Depends(require_roles(UserRole.SUPER_ADMIN)),
     db: AsyncSession = Depends(get_db)
 ):
     stmt = select(Company).where(Company.id == company_id)

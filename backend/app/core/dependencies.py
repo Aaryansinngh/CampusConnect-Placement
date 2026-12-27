@@ -4,7 +4,7 @@ from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from app.core.database import get_db
-from app.core.security import decode_token
+from app.core.security import decode_token, is_token_revoked_in_db
 from app.models.user import User, UserRole
 from app.models.student import Student
 from app.models.recruiter import Recruiter
@@ -25,6 +25,8 @@ async def get_optional_current_user(
         user_id: str = payload.get("sub")
         token_type: str = payload.get("type")
         if user_id is None or token_type != "access":
+            return None
+        if await is_token_revoked_in_db(db, payload.get("jti")):
             return None
     except Exception:
         return None
@@ -51,6 +53,8 @@ async def get_current_user(
         user_id: str = payload.get("sub")
         token_type: str = payload.get("type")
         if user_id is None or token_type != "access":
+            raise credentials_exception
+        if await is_token_revoked_in_db(db, payload.get("jti")):
             raise credentials_exception
     except Exception:
         raise credentials_exception

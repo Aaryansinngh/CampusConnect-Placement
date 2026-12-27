@@ -35,7 +35,9 @@ interface ApiService {
     suspend fun getCurrentUser(): Response<CurrentUserResponse>
 
     @POST("auth/logout")
-    suspend fun logout(): Response<Map<String, String>>
+    suspend fun logout(
+        @Body request: RefreshTokenRequest? = null
+    ): Response<Map<String, String>>
 
     // --- Student Profile ---
     @GET("students/profile")

@@ -23,12 +23,18 @@ apiClient.interceptors.request.use(
 apiClient.interceptors.response.use(
   (response) => response,
   (error) => {
-    if (error.response?.status === 401) {
+    const status = error.response?.status;
+    if (status === 401) {
       localStorage.removeItem('access_token');
       localStorage.removeItem('refresh_token');
       localStorage.removeItem('user_role');
       if (!window.location.pathname.includes('/login')) {
-        window.location.href = '/recruiter/login';
+        const isAdmin = window.location.pathname.startsWith('/admin');
+        window.location.href = isAdmin ? '/admin/login' : '/recruiter/login';
+      }
+    } else if (status === 429) {
+      if (error.response && error.response.data && !error.response.data.detail) {
+        error.response.data.detail = 'Too many requests. Please wait a minute and try again.';
       }
     }
     return Promise.reject(error);
