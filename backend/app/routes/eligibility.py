@@ -5,7 +5,7 @@ from sqlalchemy.orm import selectinload
 from app.core.database import get_db
 from app.core.dependencies import get_current_student
 from app.models.student import Student
-from app.models.placement_drive import PlacementDrive
+from app.models.placement_drive import PlacementDrive, DriveStatus
 from app.models.eligibility import EligibilityCriteria
 from app.services.eligibility_service import EligibilityService
 from app.schemas.eligibility import EligibilityCheckResult
@@ -27,6 +27,12 @@ async def check_student_eligibility(
 
     if not drive:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Placement drive not found.")
+
+    if str(drive.university_id) != str(current_student.university_id):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied to drive from another university.")
+
+    if drive.status not in [DriveStatus.APPROVED.value, DriveStatus.ACTIVE.value]:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="This placement drive is not visible to students.")
 
     if not drive.eligibility_criteria:
         # If no criteria specified, eligible by default

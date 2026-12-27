@@ -6,7 +6,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 from app.core.database import get_db
-from app.core.dependencies import get_current_active_user, get_current_recruiter, require_roles
+from app.core.dependencies import (
+    get_current_active_user,
+    get_current_recruiter,
+    require_roles,
+    assert_drive_access,
+    get_recruiter_or_403,
+)
 from app.models.user import User, UserRole
 from app.models.recruiter import Recruiter
 from app.models.company import Company, CompanyVerificationStatus
@@ -60,6 +66,13 @@ async def list_placement_drives(
     if current_user.university_id:
         stmt = stmt.where(PlacementDrive.university_id == current_user.university_id)
 
+    # Recruiters may only see their own company's drives
+    if current_user.role == UserRole.RECRUITER.value:
+        rec = (await db.execute(select(Recruiter).where(Recruiter.user_id == current_user.id))).scalar_one_or_none()
+        if not rec:
+            return []
+        stmt = stmt.where(PlacementDrive.company_id == rec.company_id)
+
     # Students only see APPROVED or ACTIVE drives
     if current_user.role == UserRole.STUDENT.value:
         stmt = stmt.where(PlacementDrive.status.in_([DriveStatus.APPROVED.value, DriveStatus.ACTIVE.value]))
@@ -79,18 +92,23 @@ async def create_placement_drive(
     current_user: User = Depends(require_roles(UserRole.RECRUITER, UserRole.TPO_ADMIN, UserRole.SUPER_ADMIN)),
     db: AsyncSession = Depends(get_db)
 ):
-    # Determine university_id
-    university_id = current_user.university_id
-    if not university_id:
-        # If recruiter, check company verification first
-        stmt = select(Recruiter).where(Recruiter.user_id == current_user.id)
-        res = await db.execute(stmt)
-        recruiter = res.scalar_one_or_none()
+    # Recruiters must be approved and can only post drives for their own company
+    if current_user.role == UserRole.RECRUITER.value:
+        recruiter = (await db.execute(select(Recruiter).where(Recruiter.user_id == current_user.id))).scalar_one_or_none()
         if not recruiter or not recruiter.is_approved:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Your recruiter profile must be approved by a TPO before posting drives."
             )
+        if str(payload.company_id) != str(recruiter.company_id):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You can only create placement drives for your own company."
+            )
+
+    # Determine university_id
+    university_id = current_user.university_id
+    if not university_id:
         # Find university from request header or default university
         # In a real environment, recruiters choose which university to visit
         # We fetch the first available university if not attached
@@ -165,22 +183,16 @@ async def get_placement_drive(
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db)
 ):
-    stmt = (
-        select(PlacementDrive)
-        .options(
+    drive = await assert_drive_access(
+        db,
+        drive_id,
+        current_user,
+        write=False,
+        load_options=[
             selectinload(PlacementDrive.eligibility_criteria),
             selectinload(PlacementDrive.company),
-        )
-        .where(PlacementDrive.id == drive_id)
+        ],
     )
-    res = await db.execute(stmt)
-    drive = res.scalar_one_or_none()
-    if not drive:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Placement drive not found.")
-
-    if current_user.university_id and str(drive.university_id) != str(current_user.university_id):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied to drive from another university.")
-
     return _drive_to_response(drive)
 
 
@@ -191,19 +203,16 @@ async def update_drive_status(
     current_user: User = Depends(require_roles(UserRole.TPO_ADMIN, UserRole.SUPER_ADMIN)),
     db: AsyncSession = Depends(get_db)
 ):
-    stmt = (
-        select(PlacementDrive)
-        .options(
+    drive = await assert_drive_access(
+        db,
+        drive_id,
+        current_user,
+        write=True,
+        load_options=[
             selectinload(PlacementDrive.eligibility_criteria),
             selectinload(PlacementDrive.company),
-        )
-        .where(PlacementDrive.id == drive_id)
+        ],
     )
-    res = await db.execute(stmt)
-    drive = res.scalar_one_or_none()
-    if not drive:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Placement drive not found.")
-
     drive.status = payload.status.upper()
     await db.commit()
     await db.refresh(drive)

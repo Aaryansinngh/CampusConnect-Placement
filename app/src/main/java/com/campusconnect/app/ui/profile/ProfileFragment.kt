@@ -18,6 +18,7 @@ import com.campusconnect.app.data.model.StudentProfile
 import com.campusconnect.app.data.model.User
 import com.campusconnect.app.databinding.FragmentProfileBinding
 import com.campusconnect.app.utils.Resource
+import com.campusconnect.app.utils.SafeUrl
 import com.campusconnect.app.viewmodel.AuthViewModel
 import com.campusconnect.app.viewmodel.ProfileViewModel
 import com.campusconnect.app.viewmodel.ViewModelFactory
@@ -177,7 +178,8 @@ class ProfileFragment : Fragment() {
             )
 
             tvProfilePhone.text = "📞 Phone: ${profile.phoneNumber ?: "Not provided"}"
-            tvProfileResume.text = "📄 Resume: ${profile.resumeUrl ?: "Not uploaded yet"}"
+            val safeResume = SafeUrl.safeHttpUrl(profile.resumeUrl)
+            tvProfileResume.text = "📄 Resume: ${safeResume ?: "Not uploaded yet"}"
 
             val skillsText = if (profile.skills.isNotEmpty()) {
                 profile.skills.joinToString(", ")
@@ -225,7 +227,12 @@ class ProfileFragment : Fragment() {
             .setView(layout)
             .setPositiveButton("Save Details") { _, _ ->
                 val phone = etPhone.text.toString().trim()
-                val resume = etResume.text.toString().trim()
+                val resumeRaw = etResume.text.toString().trim()
+                val safeResumeInput = if (resumeRaw.isNotBlank()) SafeUrl.safeHttpUrl(resumeRaw) else null
+                if (resumeRaw.isNotBlank() && safeResumeInput == null) {
+                    Toast.makeText(context, "Resume URL must start with http:// or https://", Toast.LENGTH_LONG).show()
+                    return@setPositiveButton
+                }
                 val skillsRaw = etSkills.text.toString().trim()
                 val skillsList = if (skillsRaw.isNotBlank()) {
                     skillsRaw.split(",").map { it.trim() }.filter { it.isNotEmpty() }
@@ -233,7 +240,7 @@ class ProfileFragment : Fragment() {
 
                 profileViewModel.updateProfile(
                     phone = if (phone.isNotBlank()) phone else null,
-                    resumeUrl = if (resume.isNotBlank()) resume else null,
+                    resumeUrl = safeResumeInput,
                     skills = skillsList
                 )
             }

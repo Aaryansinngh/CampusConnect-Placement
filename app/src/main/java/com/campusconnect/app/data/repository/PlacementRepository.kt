@@ -2,7 +2,7 @@ package com.campusconnect.app.data.repository
 
 import android.content.Context
 import android.net.Uri
-import android.util.Log
+import com.campusconnect.app.utils.SafeLog as Log
 import com.campusconnect.app.data.firebase.FirebaseManager
 import com.campusconnect.app.data.model.*
 import com.campusconnect.app.data.remote.ApiClient

@@ -1,6 +1,7 @@
 package com.campusconnect.app.data.remote
 
 import android.content.Context
+import com.campusconnect.app.BuildConfig
 import com.campusconnect.app.data.model.RefreshTokenRequest
 import com.campusconnect.app.utils.SessionManager
 import okhttp3.OkHttpClient
@@ -19,9 +20,9 @@ object ApiClient {
         val sessionManager = SessionManager(context.applicationContext)
         val authInterceptor = AuthInterceptor(sessionManager)
 
-        // Log headers only and redact Authorization so JWTs and credentials never leak to Logcat
+        // Log headers only in debug builds and redact Authorization/Cookie; disable HTTP logging in release
         val loggingInterceptor = HttpLoggingInterceptor().apply {
-            level = HttpLoggingInterceptor.Level.HEADERS
+            level = if (BuildConfig.DEBUG) HttpLoggingInterceptor.Level.HEADERS else HttpLoggingInterceptor.Level.NONE
             redactHeader("Authorization")
             redactHeader("Cookie")
         }

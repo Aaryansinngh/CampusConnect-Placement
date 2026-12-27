@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { adminApi } from '../../api/admin';
+import { getSafeUrl } from '../../utils/sanitize';
 import { 
   Building2, 
   Users, 
@@ -151,9 +152,9 @@ export const AdminCompaniesPage: React.FC = () => {
                     {company.description || 'Corporate recruitment partner at university campus.'}
                   </p>
 
-                  {company.website && (
+                  {getSafeUrl(company.website) && (
                     <a
-                      href={company.website}
+                      href={getSafeUrl(company.website)!}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1.5 text-xs text-amber-600 hover:text-amber-700 font-semibold mt-3"

@@ -19,8 +19,15 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Local emulator loopback (HTTP allowed only in debug via src/debug/res/xml/network_security_config.xml)
+            buildConfigField("String", "API_BASE_URL", "\"http://10.0.2.2:8000/api/\"")
+        }
         release {
-            isMinifyEnabled = false
+            val releaseBaseUrl = (project.findProperty("CAMPUSCONNECT_API_URL") as? String)
+                ?: "https://api.campusconnect.edu/api/"
+            buildConfigField("String", "API_BASE_URL", "\"$releaseBaseUrl\"")
+            isMinifyEnabled = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -39,6 +46,7 @@ android {
 
     buildFeatures {
         viewBinding = true
+        buildConfig = true
     }
 
     testOptions {
@@ -86,6 +94,9 @@ dependencies {
 
     // UI Utilities
     implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
+
+    // Encrypted token & session storage
+    implementation("androidx.security:security-crypto:1.1.0-alpha06")
 
     // Unit Testing
     testImplementation("junit:junit:4.13.2")

@@ -1,11 +1,17 @@
 from typing import Optional, List
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+from app.utils.validators import validate_safe_http_url
 
 
 class StudentProfileUpdate(BaseModel):
     phone_number: Optional[str] = None
     resume_url: Optional[str] = None
     skills: Optional[List[str]] = None
+
+    @field_validator("resume_url")
+    @classmethod
+    def check_resume_url(cls, v: Optional[str]) -> Optional[str]:
+        return validate_safe_http_url(v)
 
 
 class StudentAcademicUpdate(BaseModel):

@@ -103,35 +103,37 @@ export const LoginPage: React.FC = () => {
             </button>
           </form>
 
-          {/* Quick Demo Recruiter Credentials */}
-          <div className="mt-8 pt-6 border-t border-slate-100">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-3 text-center">
-              Quick One-Click Demo Access
-            </p>
-            <div className="grid grid-cols-3 gap-2">
-              <button
-                type="button"
-                onClick={() => setDemoAccount('google.recruiter@google.com', 'Recruiter123!')}
-                className="py-2 px-3 text-xs font-semibold rounded-xl border border-slate-200 hover:border-primary-400 hover:bg-primary-50 text-slate-700 transition text-center"
-              >
-                Google
-              </button>
-              <button
-                type="button"
-                onClick={() => setDemoAccount('microsoft.recruiter@microsoft.com', 'Recruiter123!')}
-                className="py-2 px-3 text-xs font-semibold rounded-xl border border-slate-200 hover:border-primary-400 hover:bg-primary-50 text-slate-700 transition text-center"
-              >
-                Microsoft
-              </button>
-              <button
-                type="button"
-                onClick={() => setDemoAccount('amazon.recruiter@amazon.com', 'Recruiter123!')}
-                className="py-2 px-3 text-xs font-semibold rounded-xl border border-slate-200 hover:border-primary-400 hover:bg-primary-50 text-slate-700 transition text-center"
-              >
-                Amazon
-              </button>
+          {/* Quick Demo Recruiter Credentials (development builds only) */}
+          {import.meta.env.DEV && (
+            <div className="mt-8 pt-6 border-t border-slate-100">
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-3 text-center">
+                Quick One-Click Demo Access
+              </p>
+              <div className="grid grid-cols-3 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDemoAccount('google.recruiter@google.com', 'Recruiter123!')}
+                  className="py-2 px-3 text-xs font-semibold rounded-xl border border-slate-200 hover:border-primary-400 hover:bg-primary-50 text-slate-700 transition text-center"
+                >
+                  Google
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDemoAccount('microsoft.recruiter@microsoft.com', 'Recruiter123!')}
+                  className="py-2 px-3 text-xs font-semibold rounded-xl border border-slate-200 hover:border-primary-400 hover:bg-primary-50 text-slate-700 transition text-center"
+                >
+                  Microsoft
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDemoAccount('amazon.recruiter@amazon.com', 'Recruiter123!')}
+                  className="py-2 px-3 text-xs font-semibold rounded-xl border border-slate-200 hover:border-primary-400 hover:bg-primary-50 text-slate-700 transition text-center"
+                >
+                  Amazon
+                </button>
+              </div>
             </div>
-          </div>
+          )}
         </div>
 
         {/* Security notice */}

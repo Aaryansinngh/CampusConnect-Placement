@@ -1,8 +1,8 @@
 package com.campusconnect.app.data.remote
 
-import android.util.Log
 import com.campusconnect.app.data.model.RefreshTokenRequest
 import com.campusconnect.app.data.model.TokenResponse
+import com.campusconnect.app.utils.SafeLog
 import com.campusconnect.app.utils.SessionManager
 import okhttp3.Authenticator
 import okhttp3.Request
@@ -41,7 +41,7 @@ class TokenAuthenticator(
 
         // Prevent infinite retry loops: retry any request at most once after 401
         if (authFailureCount(response) >= 2) {
-            Log.w(TAG, "authenticate: retry limit reached for $path; clearing session")
+            SafeLog.w(TAG, "authenticate: retry limit reached for $path; clearing session")
             sessionManager.logout()
             return null
         }
@@ -54,7 +54,7 @@ class TokenAuthenticator(
             val currentAccessToken = sessionManager.getAccessToken()
             // Another concurrent request already refreshed the token while waiting for the lock
             if (!currentAccessToken.isNullOrBlank() && currentAccessToken != failedToken) {
-                Log.d(TAG, "authenticate: reusing newly refreshed token for $path")
+                SafeLog.d(TAG, "authenticate: reusing newly refreshed token for $path")
                 return response.request.newBuilder()
                     .header("Authorization", "Bearer $currentAccessToken")
                     .build()
@@ -62,30 +62,30 @@ class TokenAuthenticator(
 
             val storedRefreshToken = sessionManager.getRefreshToken()
             if (storedRefreshToken.isNullOrBlank()) {
-                Log.w(TAG, "authenticate: missing refresh token; clearing session")
+                SafeLog.w(TAG, "authenticate: missing refresh token; clearing session")
                 sessionManager.logout()
                 return null
             }
 
             return try {
-                Log.d(TAG, "authenticate: refreshing expired access token for $path")
+                SafeLog.d(TAG, "authenticate: refreshing expired access token for $path")
                 val refreshed = tokenRefresher.refresh(storedRefreshToken)
                 if (refreshed == null ||
                     refreshed.accessToken.isBlank() ||
                     refreshed.refreshToken.isBlank()
                 ) {
-                    Log.w(TAG, "authenticate: refresh rejected by backend; clearing session")
+                    SafeLog.w(TAG, "authenticate: refresh rejected by backend; clearing session")
                     sessionManager.logout()
                     null
                 } else {
                     sessionManager.saveAuthTokens(refreshed.accessToken, refreshed.refreshToken)
-                    Log.i(TAG, "authenticate: token refresh succeeded; retrying original request")
+                    SafeLog.i(TAG, "authenticate: token refresh succeeded; retrying original request")
                     response.request.newBuilder()
                         .header("Authorization", "Bearer ${refreshed.accessToken}")
                         .build()
                 }
             } catch (e: Exception) {
-                Log.e(TAG, "authenticate: token refresh error (${e.javaClass.simpleName}); clearing session")
+                SafeLog.e(TAG, "authenticate: token refresh error (${e.javaClass.simpleName}); clearing session")
                 sessionManager.logout()
                 null
             }

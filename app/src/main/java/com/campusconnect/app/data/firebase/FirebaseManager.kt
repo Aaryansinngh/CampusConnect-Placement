@@ -132,14 +132,6 @@ object FirebaseManager {
         )
         firestore.collection(COLLECTION_ACADEMIC_RECORDS).document(uid).set(academicRecordMap).await()
 
-        // 4. Send initial welcome notification
-        sendNotification(
-            userId = uid,
-            title = "Welcome to CampusConnect!",
-            message = "Your placement profile has been registered. Explore active drives to get started.",
-            type = "WELCOME"
-        )
-
         Pair(user, studentProfile)
     }
 
@@ -376,13 +368,6 @@ object FirebaseManager {
             "timestamp" to System.currentTimeMillis()
         )
         firestore.collection(COLLECTION_APPLICATIONS).document(app.id).set(appMap, SetOptions.merge()).await()
-
-        sendNotification(
-            userId = app.studentId,
-            title = "Application Submitted",
-            message = "Your application to ${app.companyName ?: "Company"} has been recorded.",
-            type = "APPLICATION_SUBMITTED"
-        )
         true
     }
 

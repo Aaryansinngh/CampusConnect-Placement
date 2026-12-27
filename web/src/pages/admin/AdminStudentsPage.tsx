@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { adminApi, StudentAcademicUpdatePayload } from '../../api/admin';
 import { StudentProfile } from '../../types';
+import { escapeCsvCell } from '../../utils/sanitize';
 import { 
   Search, 
   Download, 
@@ -103,17 +104,21 @@ export const AdminStudentsPage: React.FC = () => {
       s.active_backlogs,
       s.is_verified ? 'YES' : 'NO',
       s.phone_number || 'N/A',
-      `"${s.skills.join(', ')}"`
+      s.skills.join(', ')
     ]);
 
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers, ...rows].map(e => e.join(',')).join('\n');
-    const encodedUri = encodeURI(csvContent);
+    const csvContent = [headers, ...rows]
+      .map((row) => row.map((cell) => escapeCsvCell(cell)).join(','))
+      .join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
+    link.setAttribute('href', url);
     link.setAttribute('download', `student_registry_apex_${new Date().toISOString().slice(0, 10)}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   return (

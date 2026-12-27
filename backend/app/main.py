@@ -20,59 +20,80 @@ from app.routes import (
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Enforce secret key hygiene before serving any traffic
+    settings.validate_runtime_security()
+
     # Initialize tables on startup for local environments
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
 
-    # Auto-seed demo accounts if missing in development/test environment
-    try:
-        from scripts.seed_data import seed_database
-        from sqlalchemy import select, func
-        from app.core.database import AsyncSessionLocal
-        from app.models.user import User
+    # Auto-seed demo accounts ONLY in development/test environments
+    if settings.ENVIRONMENT.strip().lower() in ("development", "test"):
+        try:
+            from scripts.seed_data import seed_database
+            from sqlalchemy import select, func
+            from app.core.database import AsyncSessionLocal
+            from app.models.user import User
 
-        async with AsyncSessionLocal() as session:
-            res = await session.execute(
-                select(func.count(User.id)).where(User.email == "amazon.recruiter@amazon.com")
-            )
-            count = res.scalar() or 0
-            if count == 0:
-                print("[Startup] Demo recruiter missing; initializing seed data...")
-                seed_database()
-    except Exception as e:
-        print(f"[Startup] Note on auto-seeding: {e}")
+            async with AsyncSessionLocal() as session:
+                res = await session.execute(
+                    select(func.count(User.id)).where(User.email == "amazon.recruiter@amazon.com")
+                )
+                count = res.scalar() or 0
+                if count == 0:
+                    print("[Startup] Demo recruiter missing; initializing seed data...")
+                    seed_database()
+        except Exception as e:
+            print(f"[Startup] Note on auto-seeding: {e}")
 
     yield
     await engine.dispose()
 
 
+_is_prod = settings.ENVIRONMENT.strip().lower() == "production"
+
 app = FastAPI(
     title=settings.PROJECT_NAME,
     description="CampusConnect Centralized University Placement & Recruitment Management API",
     version="1.0.0",
-    docs_url="/docs",
-    redoc_url="/redoc",
-    openapi_url="/openapi.json",
+    docs_url=None if _is_prod else "/docs",
+    redoc_url=None if _is_prod else "/redoc",
+    openapi_url=None if _is_prod else "/openapi.json",
     lifespan=lifespan
 )
 
-# CORS Middleware
+# Strict CORS Middleware (explicit methods/headers, no wildcard fallback with credentials)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.ALLOWED_ORIGINS if isinstance(settings.ALLOWED_ORIGINS, list) else ["*"],
+    allow_origins=settings.ALLOWED_ORIGINS if isinstance(settings.ALLOWED_ORIGINS, list) else [],
     allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Accept"],
 )
 
-# Global Exception Handling
+
+# Security Response Headers Middleware
+@app.middleware("http")
+async def add_security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+    response.headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=()"
+    if request.url.path.startswith("/api/auth/"):
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Pragma"] = "no-cache"
+    return response
+
+
+# Global Exception Handling (never leak exception details to clients)
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
     return JSONResponse(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         content={
             "error": "InternalServerError",
-            "message": str(exc) if settings.DEBUG else "An unexpected error occurred. Please contact support.",
+            "message": "An unexpected error occurred. Please contact support.",
             "path": request.url.path
         }
     )

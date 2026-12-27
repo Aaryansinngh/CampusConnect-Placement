@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 from app.core.database import get_db
-from app.core.dependencies import get_current_active_user, get_current_student, require_roles
+from app.core.dependencies import get_current_active_user, get_current_student, require_roles, assert_drive_access
 from app.models.user import User, UserRole
 from app.models.student import Student
 from app.models.placement_drive import PlacementDrive, DriveStatus
@@ -34,6 +34,12 @@ async def submit_application(
 
     if not drive:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Placement drive not found.")
+
+    if str(drive.university_id) != str(current_student.university_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You cannot apply to a placement drive from another university."
+        )
 
     if drive.status not in [DriveStatus.APPROVED.value, DriveStatus.ACTIVE.value]:
         raise HTTPException(
@@ -99,6 +105,8 @@ async def get_drive_applications(
     current_user: User = Depends(require_roles(UserRole.RECRUITER, UserRole.TPO_ADMIN, UserRole.SUPER_ADMIN)),
     db: AsyncSession = Depends(get_db)
 ):
+    await assert_drive_access(db, drive_id, current_user, write=False)
+
     stmt = select(Application).where(Application.drive_id == drive_id)
     if status_filter:
         stmt = stmt.where(Application.status == status_filter.upper())
@@ -118,6 +126,8 @@ async def update_application_status(
     application = res.scalar_one_or_none()
     if not application:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Application not found.")
+
+    await assert_drive_access(db, application.drive_id, current_user, write=True)
 
     application.status = payload.status.upper()
     if payload.withdrawal_reason:

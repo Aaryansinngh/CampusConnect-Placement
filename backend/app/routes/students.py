@@ -3,7 +3,13 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from app.core.database import get_db
-from app.core.dependencies import get_current_active_user, get_current_student, require_roles
+from app.core.dependencies import (
+    get_current_active_user,
+    get_current_student,
+    require_roles,
+    assert_same_university,
+    assert_student_read_access,
+)
 from app.models.user import User, UserRole
 from app.models.student import Student
 from app.schemas.student import StudentProfileUpdate, StudentAcademicUpdate, StudentResponse
@@ -73,10 +79,7 @@ async def get_student_by_id(
     if not student:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Student not found.")
 
-    # University-level data isolation
-    if current_user.role == UserRole.TPO_ADMIN.value and str(student.university_id) != str(current_user.university_id):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied to student from another university.")
-
+    await assert_student_read_access(db, student, current_user)
     return student
 
 
@@ -98,8 +101,7 @@ async def update_student_academic_records(
     if not student:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Student not found.")
 
-    if current_user.role == UserRole.TPO_ADMIN.value and str(student.university_id) != str(current_user.university_id):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied to student from another university.")
+    assert_same_university(current_user, student.university_id, "student")
 
     if payload.current_cgpa is not None:
         student.current_cgpa = payload.current_cgpa

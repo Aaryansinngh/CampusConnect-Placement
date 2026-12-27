@@ -10,6 +10,7 @@ import com.bumptech.glide.Glide
 import com.campusconnect.app.R
 import com.campusconnect.app.data.model.PlacementDriveModel
 import com.campusconnect.app.databinding.ItemPlacementDriveBinding
+import com.campusconnect.app.utils.SafeUrl
 
 class PlacementDriveAdapter(
     private val onDriveClick: (PlacementDriveModel) -> Unit
@@ -66,8 +67,8 @@ class PlacementDriveAdapter(
                 }
             }
 
-            val logoUrl = drive.companyLogoUrl
-            if (!logoUrl.isNullOrBlank()) {
+            val logoUrl = SafeUrl.safeHttpUrl(drive.companyLogoUrl)
+            if (logoUrl != null) {
                 Glide.with(context)
                     .load(logoUrl)
                     .placeholder(R.drawable.ic_logo)

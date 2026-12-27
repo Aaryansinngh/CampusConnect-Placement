@@ -62,12 +62,18 @@ async def create_company(
 
 
 @router.get("/{company_id}", response_model=CompanyResponse)
-async def get_company(company_id: str, db: AsyncSession = Depends(get_db)):
+async def get_company(
+    company_id: str,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db)
+):
     stmt = select(Company).where(Company.id == company_id)
     res = await db.execute(stmt)
     company = res.scalar_one_or_none()
     if not company:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Company not found.")
+    if current_user.role == UserRole.STUDENT.value and company.verification_status != CompanyVerificationStatus.VERIFIED.value:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied to unverified company.")
     return company
 
 
@@ -75,7 +81,7 @@ async def get_company(company_id: str, db: AsyncSession = Depends(get_db)):
 async def verify_company(
     company_id: str,
     payload: CompanyUpdate,
-    current_user: User = Depends(require_roles(UserRole.TPO_ADMIN, UserRole.SUPER_ADMIN)),
+    current_user: User = Depends(require_roles(UserRole.SUPER_ADMIN)),
     db: AsyncSession = Depends(get_db)
 ):
     stmt = select(Company).where(Company.id == company_id)

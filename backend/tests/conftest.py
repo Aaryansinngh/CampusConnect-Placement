@@ -9,6 +9,10 @@ from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, Asyn
 # Add backend directory to sys.path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+# Explicit test environment and test-only JWT secret before importing app modules
+os.environ.setdefault("ENVIRONMENT", "test")
+os.environ.setdefault("SECRET_KEY", "test-only-jwt-secret-key-with-at-least-32-bytes")
+
 from app.core.database import Base, get_db
 from app.core.security import hash_password, create_access_token
 from app.models.university import University
@@ -70,6 +74,14 @@ async def override_get_db():
 
 
 app.dependency_overrides[get_db] = override_get_db
+
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limiter():
+    from app.core.rate_limit import reset_rate_limits
+    reset_rate_limits()
+    yield
+    reset_rate_limits()
 
 
 @pytest_asyncio.fixture

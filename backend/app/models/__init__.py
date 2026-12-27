@@ -19,6 +19,7 @@ from app.models.announcement import Announcement
 from app.models.notification import Notification
 from app.models.device_token import DeviceToken
 from app.models.audit_log import AuditLog
+from app.models.revoked_token import RevokedToken
 
 __all__ = [
     "Base",
@@ -50,5 +51,6 @@ __all__ = [
     "Announcement",
     "Notification",
     "DeviceToken",
-    "AuditLog"
+    "AuditLog",
+    "RevokedToken"
 ]
