@@ -6,21 +6,26 @@ service firebase.storage {
       return request.auth != null;
     }
 
-    // Student Resumes
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isAuthorisedStaff() {
+      return isAuthenticated() &&
+             firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role in ['TPO_ADMIN', 'SUPER_ADMIN'];
+    }
+
+    // Student Resumes — readable only by the student owner and authorised TPO/Super Admin staff
     match /resumes/{studentId}/{fileName} {
-      // Allow student to upload their own resume (max 15MB, PDF/DOCX)
-      allow write: if isAuthenticated() &&
-                   request.auth.uid == studentId &&
+      allow write: if isOwner(studentId) &&
                    request.resource.size < 15 * 1024 * 1024;
 
-      // Allow student, recruiters, and TPO to read resumes
-      allow read: if isAuthenticated();
+      allow read: if isOwner(studentId) || isAuthorisedStaff();
     }
 
     // Profile photos
     match /profiles/{userId}/{fileName} {
-      allow write: if isAuthenticated() &&
-                   request.auth.uid == userId &&
+      allow write: if isOwner(userId) &&
                    request.resource.size < 5 * 1024 * 1024;
       allow read: if isAuthenticated();
     }
