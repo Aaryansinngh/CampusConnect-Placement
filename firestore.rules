@@ -31,17 +31,26 @@ service cloud.firestore {
     }
 
     // 1. Users collection — users must never set or change their own role or verification status
+    // Preserves CampusConnect followedClubs and savedPosts subcollections for the user
     match /users/{userId} {
-      allow read: if isOwner(userId) || isTpoAdmin();
+      allow read: if isAuthenticated();
       allow create: if isOwner(userId) &&
-                    request.resource.data.role == 'STUDENT' &&
+                    request.resource.data.get('role', 'STUDENT') == 'STUDENT' &&
                     request.resource.data.get('isVerified', false) == false;
       allow update: if (
                       isOwner(userId) &&
-                      request.resource.data.role == resource.data.role &&
-                      request.resource.data.get('isVerified', false) == resource.data.get('isVerified', false)
+                      request.resource.data.get('role', resource.data.get('role', 'STUDENT')) == resource.data.get('role', 'STUDENT') &&
+                      request.resource.data.get('isVerified', resource.data.get('isVerified', false)) == resource.data.get('isVerified', false)
                     ) || isSuperAdmin();
-      allow delete: if isSuperAdmin();
+      allow delete: if isOwner(userId) || isSuperAdmin();
+
+      match /followedClubs/{clubId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      match /savedPosts/{postId} {
+        allow read, write: if isOwner(userId);
+      }
     }
 
     // 2. Students collection — owner & TPO only; students cannot set/tamper academic or verification fields
@@ -138,6 +147,58 @@ service cloud.firestore {
     match /approvals/{approvalId} {
       allow read: if isAuthenticated();
       allow write: if isTpoAdmin();
+    }
+
+    // --- Original CampusConnect App Collections (shared project campusconnect-b895f) ---
+
+    // 10. Campus feed and post likes
+    match /posts/{postId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated()
+                    && request.resource.data.authorId == request.auth.uid;
+      allow update, delete: if isAuthenticated()
+                            && resource.data.authorId == request.auth.uid;
+
+      match /likes/{userId} {
+        allow read, write: if isOwner(userId);
+      }
+    }
+
+    // 11. Comments
+    match /comments/{commentId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated()
+                    && request.resource.data.authorId == request.auth.uid;
+      allow update, delete: if isAuthenticated()
+                            && resource.data.authorId == request.auth.uid;
+    }
+
+    // 12. Clubs: read-only
+    match /clubs/{clubId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    // 13. Events: read-only
+    match /events/{eventId} {
+      allow read: if isAuthenticated();
+      allow write: if false;
+    }
+
+    // 14. Event registrations
+    match /registrations/{registrationId} {
+      allow get: if isAuthenticated()
+                 && (
+                   resource.data.userId == request.auth.uid
+                   || registrationId.matches('.*_' + request.auth.uid)
+                 );
+      allow list: if isAuthenticated()
+                  && resource.data.userId == request.auth.uid;
+      allow create: if isAuthenticated()
+                    && request.resource.data.userId == request.auth.uid
+                    && request.resource.data.registrationId == registrationId
+                    && registrationId.matches('.*_' + request.auth.uid);
+      allow update, delete: if false;
     }
   }
 }
