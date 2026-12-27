@@ -6,6 +6,9 @@ from app.core.database import get_db
 from app.core.dependencies import get_current_active_user, get_current_student, require_roles
 from app.models.user import User, UserRole
 from app.models.student import Student
+from app.models.recruiter import Recruiter
+from app.models.application import Application
+from app.models.placement_drive import PlacementDrive
 from app.schemas.student import StudentProfileUpdate, StudentAcademicUpdate, StudentResponse
 
 router = APIRouter(prefix="/students", tags=["Students"])
@@ -73,9 +76,29 @@ async def get_student_by_id(
     if not student:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Student not found.")
 
-    # University-level data isolation
+    # University-level data isolation for TPO_ADMIN
     if current_user.role == UserRole.TPO_ADMIN.value and str(student.university_id) != str(current_user.university_id):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied to student from another university.")
+
+    # Recruiters may only view students who applied to their own company's drives
+    if current_user.role == UserRole.RECRUITER.value:
+        rec = (await db.execute(select(Recruiter).where(Recruiter.user_id == current_user.id))).scalar_one_or_none()
+        if not rec:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Recruiter profile not found.")
+        applied_stmt = (
+            select(Application.id)
+            .join(PlacementDrive, Application.drive_id == PlacementDrive.id)
+            .where(
+                Application.student_id == student.id,
+                PlacementDrive.company_id == rec.company_id
+            )
+            .limit(1)
+        )
+        if (await db.execute(applied_stmt)).scalar_one_or_none() is None:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Access denied. Recruiters can only view students who applied to their company's drives."
+            )
 
     return student
 

@@ -285,8 +285,12 @@ async def test_concurrent_interview_slot_booking_race_condition(client: AsyncCli
     assert 201 in statuses, f"Expected one 201, got statuses: {statuses}"
     assert 409 in statuses or 400 in statuses, f"Expected one 409 or 400, got statuses: {statuses}"
 
-    # 8. Check final slot capacity
-    slot_check = await client.get(f"/api/interviews/slots/round/{round_id}")
+    # 8. Check final slot capacity (authenticated as recruiter owning the drive)
+    slot_check = await client.get(
+        f"/api/interviews/slots/round/{round_id}",
+        headers={"Authorization": f"Bearer {rec_token}"}
+    )
+    assert slot_check.status_code == 200
     booked_slot = [s for s in slot_check.json() if s["id"] == slot_id][0]
     assert booked_slot["booked_count"] == 1, f"Booked count must be exactly 1, got {booked_slot['booked_count']}"
 

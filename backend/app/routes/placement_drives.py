@@ -60,6 +60,13 @@ async def list_placement_drives(
     if current_user.university_id:
         stmt = stmt.where(PlacementDrive.university_id == current_user.university_id)
 
+    # Recruiters may only see their own company's drives
+    if current_user.role == UserRole.RECRUITER.value:
+        rec = (await db.execute(select(Recruiter).where(Recruiter.user_id == current_user.id))).scalar_one_or_none()
+        if not rec:
+            return []
+        stmt = stmt.where(PlacementDrive.company_id == rec.company_id)
+
     # Students only see APPROVED or ACTIVE drives
     if current_user.role == UserRole.STUDENT.value:
         stmt = stmt.where(PlacementDrive.status.in_([DriveStatus.APPROVED.value, DriveStatus.ACTIVE.value]))
@@ -79,18 +86,23 @@ async def create_placement_drive(
     current_user: User = Depends(require_roles(UserRole.RECRUITER, UserRole.TPO_ADMIN, UserRole.SUPER_ADMIN)),
     db: AsyncSession = Depends(get_db)
 ):
-    # Determine university_id
-    university_id = current_user.university_id
-    if not university_id:
-        # If recruiter, check company verification first
-        stmt = select(Recruiter).where(Recruiter.user_id == current_user.id)
-        res = await db.execute(stmt)
-        recruiter = res.scalar_one_or_none()
+    # Recruiters must be approved and can only post drives for their own company
+    if current_user.role == UserRole.RECRUITER.value:
+        recruiter = (await db.execute(select(Recruiter).where(Recruiter.user_id == current_user.id))).scalar_one_or_none()
         if not recruiter or not recruiter.is_approved:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Your recruiter profile must be approved by a TPO before posting drives."
             )
+        if str(payload.company_id) != str(recruiter.company_id):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You can only create placement drives for your own company."
+            )
+
+    # Determine university_id
+    university_id = current_user.university_id
+    if not university_id:
         # Find university from request header or default university
         # In a real environment, recruiters choose which university to visit
         # We fetch the first available university if not attached
@@ -181,6 +193,16 @@ async def get_placement_drive(
     if current_user.university_id and str(drive.university_id) != str(current_user.university_id):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied to drive from another university.")
 
+    if current_user.role == UserRole.RECRUITER.value:
+        rec = (await db.execute(select(Recruiter).where(Recruiter.user_id == current_user.id))).scalar_one_or_none()
+        if not rec or str(drive.company_id) != str(rec.company_id):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied to another company's placement drive.")
+
+    if current_user.role == UserRole.STUDENT.value and drive.status not in [
+        DriveStatus.APPROVED.value, DriveStatus.ACTIVE.value
+    ]:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="This placement drive is not visible to students.")
+
     return _drive_to_response(drive)
 
 
@@ -203,6 +225,11 @@ async def update_drive_status(
     drive = res.scalar_one_or_none()
     if not drive:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Placement drive not found.")
+
+    if current_user.role == UserRole.TPO_ADMIN.value and (
+        not current_user.university_id or str(drive.university_id) != str(current_user.university_id)
+    ):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied to drive from another university.")
 
     drive.status = payload.status.upper()
     await db.commit()

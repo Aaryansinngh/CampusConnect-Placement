@@ -14,7 +14,7 @@ router = APIRouter(prefix="/recruiters", tags=["Recruiters"])
 @router.get("", response_model=List[RecruiterResponse])
 @router.get("/", response_model=List[RecruiterResponse])
 async def list_recruiters(
-    current_user: User = Depends(require_roles(UserRole.TPO_ADMIN, UserRole.SUPER_ADMIN)),
+    current_user: User = Depends(require_roles(UserRole.SUPER_ADMIN)),
     db: AsyncSession = Depends(get_db)
 ):
     stmt = select(Recruiter)
@@ -26,7 +26,7 @@ async def list_recruiters(
 async def approve_recruiter(
     recruiter_id: str,
     payload: RecruiterApproval,
-    current_user: User = Depends(require_roles(UserRole.TPO_ADMIN, UserRole.SUPER_ADMIN)),
+    current_user: User = Depends(require_roles(UserRole.SUPER_ADMIN)),
     db: AsyncSession = Depends(get_db)
 ):
     stmt = select(Recruiter).where(Recruiter.id == recruiter_id)

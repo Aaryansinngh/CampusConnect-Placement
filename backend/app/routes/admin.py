@@ -118,12 +118,22 @@ async def get_tpo_analytics_stats(
         stmt_drives = stmt_drives.where(PlacementDrive.university_id == univ_id)
     total_drives = (await db.execute(stmt_drives)).scalar() or 0
 
-    # 3. Total applications submitted
-    stmt_apps = select(func.count(Application.id))
+    # 3. Total applications submitted (scoped to university for TPO)
+    stmt_apps = select(func.count(Application.id)).join(
+        PlacementDrive, Application.drive_id == PlacementDrive.id
+    )
+    if univ_id:
+        stmt_apps = stmt_apps.where(PlacementDrive.university_id == univ_id)
     total_applications = (await db.execute(stmt_apps)).scalar() or 0
 
-    # 4. Students placed (Status = SELECTED)
-    stmt_placed = select(func.count(Application.id)).where(Application.status == ApplicationStatus.SELECTED.value)
+    # 4. Students placed (Status = SELECTED, scoped to university for TPO)
+    stmt_placed = (
+        select(func.count(Application.id))
+        .join(PlacementDrive, Application.drive_id == PlacementDrive.id)
+        .where(Application.status == ApplicationStatus.SELECTED.value)
+    )
+    if univ_id:
+        stmt_placed = stmt_placed.where(PlacementDrive.university_id == univ_id)
     students_placed = (await db.execute(stmt_placed)).scalar() or 0
 
     # 5. Total companies
