@@ -1,9 +1,9 @@
 package com.campusconnect.app.data.remote
 
+import com.campusconnect.app.BuildConfig
+
 object ApiConstants {
-    // 10.0.2.2 is standard Android emulator alias for host loopback
-    const val BASE_URL = "http://10.0.2.2:8000/api/"
-    
-    // Fallback URL for physical device on local Wi-Fi or testing
-    const val LOCALHOST_URL = "http://127.0.0.1:8000/api/"
+    // Debug: http://10.0.2.2:8000/api/ ; Release: HTTPS production URL from BuildConfig
+    val BASE_URL: String
+        get() = BuildConfig.API_BASE_URL
 }

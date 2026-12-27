@@ -3,6 +3,7 @@ import { useParams, Link } from 'react-router-dom';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { recruiterApi } from '../../api/recruiter';
 import { Application, ApplicationStatus, StudentProfile } from '../../types';
+import { escapeCsvCell, getSafeUrl } from '../../utils/sanitize';
 import { 
   ArrowLeft, 
   Search, 
@@ -112,14 +113,18 @@ export const DriveApplicantsPage: React.FC = () => {
       item.applied_at?.slice(0, 10) || 'N/A'
     ]);
 
-    const csvContent = 'data:text/csv;charset=utf-8,' + [headers, ...rows].map(e => e.join(',')).join('\n');
-    const encodedUri = encodeURI(csvContent);
+    const csvContent = [headers, ...rows]
+      .map((row) => row.map((cell) => escapeCsvCell(cell)).join(','))
+      .join('\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `applicants_${drive?.job_title.replace(/\s+/g, '_')}.csv`);
+    link.setAttribute('href', url);
+    link.setAttribute('download', `applicants_${(drive?.job_title || 'drive').replace(/[^a-zA-Z0-9_-]+/g, '_')}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   const getStatusBadge = (status: ApplicationStatus) => {
@@ -423,14 +428,14 @@ export const DriveApplicantsPage: React.FC = () => {
               </div>
             )}
 
-            {selectedStudent.resume_url && (
+            {getSafeUrl(selectedStudent.resume_url) && (
               <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <FileText className="h-5 w-5 text-primary-600" />
                   <span className="text-xs font-semibold text-slate-800">Student Resume (PDF)</span>
                 </div>
                 <a
-                  href={selectedStudent.resume_url}
+                  href={getSafeUrl(selectedStudent.resume_url)!}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1 text-xs font-bold text-primary-600 hover:text-primary-700"

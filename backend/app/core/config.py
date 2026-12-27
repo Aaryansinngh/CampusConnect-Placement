@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     PROJECT_NAME: str = "CampusConnect"
     API_V1_STR: str = "/api"
     ENVIRONMENT: str = "development"
-    DEBUG: bool = True
+    DEBUG: bool = False
 
     # Security & Tokens (must be provided via environment outside tests)
     SECRET_KEY: str = ""

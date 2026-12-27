@@ -15,6 +15,7 @@ import com.campusconnect.app.R
 import com.campusconnect.app.data.model.PlacementDriveModel
 import com.campusconnect.app.databinding.FragmentPlacementDriveDetailBinding
 import com.campusconnect.app.utils.Resource
+import com.campusconnect.app.utils.SafeUrl
 import com.campusconnect.app.viewmodel.PlacementViewModel
 import com.campusconnect.app.viewmodel.ViewModelFactory
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
@@ -265,8 +266,8 @@ class PlacementDriveDetailFragment : Fragment() {
             tvDeadline.text = "Deadline: ${if (drive.applicationDeadline.length >= 10) drive.applicationDeadline.take(10) else drive.applicationDeadline}"
             tvJobDescription.text = drive.jobDescription
 
-            val logoUrl = drive.companyLogoUrl
-            if (!logoUrl.isNullOrBlank()) {
+            val logoUrl = SafeUrl.safeHttpUrl(drive.companyLogoUrl)
+            if (logoUrl != null) {
                 Glide.with(this@PlacementDriveDetailFragment)
                     .load(logoUrl)
                     .placeholder(R.drawable.ic_logo)

@@ -2,15 +2,33 @@ package com.campusconnect.app.utils
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.Build
+import androidx.security.crypto.EncryptedSharedPreferences
+import androidx.security.crypto.MasterKey
 import com.campusconnect.app.data.model.StudentProfile
 import com.campusconnect.app.data.model.User
 import com.google.gson.Gson
-import com.google.gson.reflect.TypeToken
 
 class SessionManager(context: Context) {
-    private val prefs: SharedPreferences =
-        context.getSharedPreferences("campus_connect_prefs", Context.MODE_PRIVATE)
+    private val prefs: SharedPreferences = createPreferences(context.applicationContext ?: context)
     private val gson = Gson()
+
+    private fun createPreferences(appContext: Context): SharedPreferences {
+        // In JVM unit tests (isReturnDefaultValues = true), Build.FINGERPRINT is null and AndroidKeyStore is absent.
+        if (Build.FINGERPRINT == null) {
+            return appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        }
+        val masterKey = MasterKey.Builder(appContext)
+            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+            .build()
+        return EncryptedSharedPreferences.create(
+            appContext,
+            PREFS_NAME,
+            masterKey,
+            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+        )
+    }
 
     @Synchronized
     fun saveAuthTokens(accessToken: String, refreshToken: String) {
@@ -82,6 +100,7 @@ class SessionManager(context: Context) {
     }
 
     companion object {
+        private const val PREFS_NAME = "campus_connect_secure_prefs"
         private const val KEY_IS_LOGGED_IN = "KEY_IS_LOGGED_IN"
         private const val KEY_ACCESS_TOKEN = "KEY_ACCESS_TOKEN"
         private const val KEY_REFRESH_TOKEN = "KEY_REFRESH_TOKEN"

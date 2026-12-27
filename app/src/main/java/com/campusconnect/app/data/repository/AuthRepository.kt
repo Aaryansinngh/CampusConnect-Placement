@@ -1,8 +1,8 @@
 package com.campusconnect.app.data.repository
 
 import android.content.Context
-import android.util.Log
 import com.campusconnect.app.BuildConfig
+import com.campusconnect.app.utils.SafeLog
 import com.campusconnect.app.data.firebase.FirebaseManager
 import com.campusconnect.app.data.model.DepartmentModel
 import com.campusconnect.app.data.model.LoginRequest
@@ -59,7 +59,7 @@ class AuthRepositoryImpl internal constructor(
         }
 
         try {
-            Log.d(TAG, "login: authenticating $trimmedEmail against FastAPI backend")
+            SafeLog.d(TAG, "login: authenticating $trimmedEmail against FastAPI backend")
             val response = apiService.login(LoginRequest(trimmedEmail, pass))
 
             if (!response.isSuccessful) {
@@ -69,14 +69,14 @@ class AuthRepositoryImpl internal constructor(
                     errorBody = response.errorBody()?.string(),
                     fallback = "Authentication failed (HTTP ${response.code()})."
                 )
-                Log.w(TAG, "login: FastAPI rejected login with HTTP ${response.code()}: $errorMessage")
+                SafeLog.w(TAG, "login: FastAPI rejected login with HTTP ${response.code()}: $errorMessage")
                 return@withContext Resource.Error(errorMessage)
             }
 
             val tokenBody = response.body()
             if (tokenBody == null || tokenBody.accessToken.isBlank()) {
                 sessionManager.logout()
-                Log.e(TAG, "login: empty token response from backend")
+                SafeLog.e(TAG, "login: empty token response from backend")
                 return@withContext Resource.Error("Authentication server returned an invalid token response.")
             }
 
@@ -91,7 +91,7 @@ class AuthRepositoryImpl internal constructor(
                     errorBody = meResponse.errorBody()?.string(),
                     fallback = "Failed to load account profile (HTTP ${meResponse.code()})."
                 )
-                Log.e(TAG, "login: /auth/me failed with HTTP ${meResponse.code()}")
+                SafeLog.e(TAG, "login: /auth/me failed with HTTP ${meResponse.code()}")
                 return@withContext Resource.Error(errorMessage)
             }
 
@@ -112,19 +112,19 @@ class AuthRepositoryImpl internal constructor(
             if (studentProfile != null) {
                 sessionManager.saveStudentProfile(studentProfile)
             }
-            Log.i(TAG, "login: FastAPI JWT login succeeded for ${me.email} (role=${me.role})")
+            SafeLog.i(TAG, "login: FastAPI JWT login succeeded for ${me.email} (role=${me.role})")
 
             // Best-effort Firebase Auth sync for Storage/Firestore without overriding FastAPI session
             try {
                 firebaseSyncLogin(trimmedEmail, pass)
             } catch (e: Exception) {
-                Log.d(TAG, "login: optional Firebase sync skipped: ${e.message}")
+                SafeLog.d(TAG, "login: optional Firebase sync skipped: ${e.message}")
             }
 
             return@withContext Resource.Success(loggedInUser)
         } catch (e: Exception) {
             sessionManager.logout()
-            Log.e(TAG, "login: FastAPI backend unavailable or error - ${e.javaClass.simpleName}: ${e.message}", e)
+            SafeLog.e(TAG, "login: FastAPI backend unavailable or error - ${e.javaClass.simpleName}: ${e.message}", e)
             return@withContext Resource.Error(
                 "Unable to connect to CampusConnect server. Check your connection and try again."
             )
@@ -168,7 +168,7 @@ class AuthRepositoryImpl internal constructor(
         }
 
         try {
-            Log.d(TAG, "signup: registering ${normalized.email} at ${normalized.universityCode}/${normalized.departmentCode}")
+            SafeLog.d(TAG, "signup: registering ${normalized.email} at ${normalized.universityCode}/${normalized.departmentCode}")
             val regResponse = apiService.registerStudent(normalized)
 
             if (!regResponse.isSuccessful || regResponse.body() == null) {
@@ -178,11 +178,11 @@ class AuthRepositoryImpl internal constructor(
                     errorBody = regResponse.errorBody()?.string(),
                     fallback = "Registration failed (HTTP ${regResponse.code()})."
                 )
-                Log.w(TAG, "signup: FastAPI rejected registration (${regResponse.code()}): $errorMessage")
+                SafeLog.w(TAG, "signup: FastAPI rejected registration (${regResponse.code()}): $errorMessage")
                 return@withContext Resource.Error(errorMessage)
             }
 
-            Log.i(TAG, "signup: backend registration succeeded (${regResponse.code()}), acquiring JWT via login")
+            SafeLog.i(TAG, "signup: backend registration succeeded (${regResponse.code()}), acquiring JWT via login")
             // Registration endpoint does not return JWTs; perform real login + /auth/me verification
             val loginResult = login(normalized.email, normalized.password)
             if (loginResult is Resource.Error) {
@@ -193,7 +193,7 @@ class AuthRepositoryImpl internal constructor(
             return@withContext loginResult
         } catch (e: Exception) {
             sessionManager.logout()
-            Log.e(TAG, "signup: FastAPI registration error - ${e.javaClass.simpleName}: ${e.message}", e)
+            SafeLog.e(TAG, "signup: FastAPI registration error - ${e.javaClass.simpleName}: ${e.message}", e)
             return@withContext Resource.Error(
                 "Unable to connect to CampusConnect server for registration. Check your connection and try again."
             )
@@ -213,7 +213,7 @@ class AuthRepositoryImpl internal constructor(
             )
             Resource.Error(msg)
         } catch (e: Exception) {
-            Log.e(TAG, "getUniversities: ${e.javaClass.simpleName}: ${e.message}", e)
+            SafeLog.e(TAG, "getUniversities: ${e.javaClass.simpleName}: ${e.message}", e)
             Resource.Error("Unable to load universities. Check your connection to the backend.")
         }
     }
@@ -234,7 +234,7 @@ class AuthRepositoryImpl internal constructor(
             )
             Resource.Error(msg)
         } catch (e: Exception) {
-            Log.e(TAG, "getDepartments: ${e.javaClass.simpleName}: ${e.message}", e)
+            SafeLog.e(TAG, "getDepartments: ${e.javaClass.simpleName}: ${e.message}", e)
             Resource.Error("Unable to load departments. Check your connection to the backend.")
         }
     }
@@ -271,20 +271,20 @@ class AuthRepositoryImpl internal constructor(
                     verifiedUser
                 }
                 meResponse.code() == 401 || meResponse.code() == 403 -> {
-                    Log.w(TAG, "getCurrentUser: backend rejected session (${meResponse.code()}); clearing session")
+                    SafeLog.w(TAG, "getCurrentUser: backend rejected session (${meResponse.code()}); clearing session")
                     sessionManager.logout()
                     null
                 }
                 else -> {
-                    Log.w(TAG, "getCurrentUser: transient HTTP ${meResponse.code()}; retaining cached user")
+                    SafeLog.w(TAG, "getCurrentUser: transient HTTP ${meResponse.code()}; retaining cached user")
                     cachedUser
                 }
             }
         } catch (e: IOException) {
-            Log.d(TAG, "getCurrentUser: offline (${e.javaClass.simpleName}); using cached session")
+            SafeLog.d(TAG, "getCurrentUser: offline (${e.javaClass.simpleName}); using cached session")
             cachedUser
         } catch (e: Exception) {
-            Log.e(TAG, "getCurrentUser: unexpected error (${e.javaClass.simpleName}); clearing session")
+            SafeLog.e(TAG, "getCurrentUser: unexpected error (${e.javaClass.simpleName}); clearing session")
             sessionManager.logout()
             null
         }
@@ -299,12 +299,12 @@ class AuthRepositoryImpl internal constructor(
             val refreshToken = sessionManager.getRefreshToken()
             apiService.logout(refreshToken?.takeIf { it.isNotBlank() }?.let { RefreshTokenRequest(it) })
         } catch (e: Exception) {
-            Log.d(TAG, "logout: backend logout skipped (${e.message})")
+            SafeLog.d(TAG, "logout: backend logout skipped (${e.message})")
         }
         try {
             firebaseLogout()
         } catch (e: Exception) {
-            Log.d(TAG, "logout: Firebase signOut skipped (${e.message})")
+            SafeLog.d(TAG, "logout: Firebase signOut skipped (${e.message})")
         }
         sessionManager.logout()
     }
@@ -315,10 +315,10 @@ class AuthRepositoryImpl internal constructor(
         }
         val credentials = DemoCredentials.ACCOUNTS[role]
         if (credentials == null) {
-            Log.w(TAG, "switchDemoRole: no backend demo credentials configured for role=$role")
+            SafeLog.w(TAG, "switchDemoRole: no backend demo credentials configured for role=$role")
             return Resource.Error("No backend demo credentials configured for role '$role'.")
         }
-        Log.i(TAG, "switchDemoRole: authenticating demo account ${credentials.first} for role=$role")
+        SafeLog.i(TAG, "switchDemoRole: authenticating demo account ${credentials.first} for role=$role")
         return login(credentials.first, credentials.second)
     }
 

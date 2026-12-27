@@ -1,5 +1,6 @@
 from typing import Optional, List
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+from app.utils.validators import validate_safe_http_url
 
 
 class UniversityCreate(BaseModel):
@@ -7,6 +8,11 @@ class UniversityCreate(BaseModel):
     code: str = Field(..., min_length=2)
     domain: Optional[str] = None
     logo_url: Optional[str] = None
+
+    @field_validator("logo_url")
+    @classmethod
+    def check_logo_url(cls, v: Optional[str]) -> Optional[str]:
+        return validate_safe_http_url(v)
 
 
 class UniversityResponse(BaseModel):
