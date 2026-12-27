@@ -20,27 +20,31 @@ from app.routes import (
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Enforce secret key hygiene before serving any traffic
+    settings.validate_runtime_security()
+
     # Initialize tables on startup for local environments
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
 
-    # Auto-seed demo accounts if missing in development/test environment
-    try:
-        from scripts.seed_data import seed_database
-        from sqlalchemy import select, func
-        from app.core.database import AsyncSessionLocal
-        from app.models.user import User
+    # Auto-seed demo accounts ONLY in development/test environments
+    if settings.ENVIRONMENT.strip().lower() in ("development", "test"):
+        try:
+            from scripts.seed_data import seed_database
+            from sqlalchemy import select, func
+            from app.core.database import AsyncSessionLocal
+            from app.models.user import User
 
-        async with AsyncSessionLocal() as session:
-            res = await session.execute(
-                select(func.count(User.id)).where(User.email == "amazon.recruiter@amazon.com")
-            )
-            count = res.scalar() or 0
-            if count == 0:
-                print("[Startup] Demo recruiter missing; initializing seed data...")
-                seed_database()
-    except Exception as e:
-        print(f"[Startup] Note on auto-seeding: {e}")
+            async with AsyncSessionLocal() as session:
+                res = await session.execute(
+                    select(func.count(User.id)).where(User.email == "amazon.recruiter@amazon.com")
+                )
+                count = res.scalar() or 0
+                if count == 0:
+                    print("[Startup] Demo recruiter missing; initializing seed data...")
+                    seed_database()
+        except Exception as e:
+            print(f"[Startup] Note on auto-seeding: {e}")
 
     yield
     await engine.dispose()

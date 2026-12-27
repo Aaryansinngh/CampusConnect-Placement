@@ -2,6 +2,7 @@ package com.campusconnect.app.data.repository
 
 import android.content.Context
 import android.util.Log
+import com.campusconnect.app.BuildConfig
 import com.campusconnect.app.data.firebase.FirebaseManager
 import com.campusconnect.app.data.model.DepartmentModel
 import com.campusconnect.app.data.model.LoginRequest
@@ -307,7 +308,10 @@ class AuthRepositoryImpl internal constructor(
     }
 
     override suspend fun switchDemoRole(role: String): Resource<User> {
-        val credentials = DEMO_ROLE_CREDENTIALS[role]
+        if (!BuildConfig.DEBUG) {
+            return Resource.Error("Demo login is disabled in release builds.")
+        }
+        val credentials = DemoCredentials.ACCOUNTS[role]
         if (credentials == null) {
             Log.w(TAG, "switchDemoRole: no backend demo credentials configured for role=$role")
             return Resource.Error("No backend demo credentials configured for role '$role'.")
@@ -354,15 +358,5 @@ class AuthRepositoryImpl internal constructor(
         } catch (_: Exception) {
             null
         }
-    }
-
-    companion object {
-        // Authoritative seeded development accounts from backend/scripts/seed_data.py
-        private val DEMO_ROLE_CREDENTIALS = mapOf(
-            User.ROLE_STUDENT to ("alex.cs@apex.edu" to "Student123!"),
-            User.ROLE_TPO_ADMIN to ("tpo@apex.edu" to "TpoPassword123!"),
-            User.ROLE_SUPER_ADMIN to ("superadmin@campusconnect.edu" to "AdminSecure2026!"),
-            User.ROLE_RECRUITER to ("google.recruiter@google.com" to "Recruiter123!")
-        )
     }
 }

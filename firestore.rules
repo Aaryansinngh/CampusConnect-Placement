@@ -15,11 +15,14 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
     }
 
+    function isSuperAdmin() {
+      return isAuthenticated() && getUserData().role == 'SUPER_ADMIN';
+    }
+
     function isTpoAdmin() {
       return isAuthenticated() && (
         getUserData().role == 'TPO_ADMIN' ||
-        getUserData().role == 'SUPER_ADMIN' ||
-        getUserData().role == 'CLUB_ADMIN'
+        getUserData().role == 'SUPER_ADMIN'
       );
     }
 
@@ -27,19 +30,31 @@ service cloud.firestore {
       return isAuthenticated() && getUserData().role == 'RECRUITER';
     }
 
-    // 1. Users collection
+    // 1. Users collection — users must never set or change their own role or verification status
     match /users/{userId} {
-      allow read: if isAuthenticated();
-      allow create: if isAuthenticated() && request.auth.uid == userId;
-      allow update: if isOwner(userId) || isTpoAdmin();
-      allow delete: if isTpoAdmin();
+      allow read: if isOwner(userId) || isTpoAdmin();
+      allow create: if isOwner(userId) &&
+                    request.resource.data.role == 'STUDENT' &&
+                    request.resource.data.get('isVerified', false) == false;
+      allow update: if (
+                      isOwner(userId) &&
+                      request.resource.data.role == resource.data.role &&
+                      request.resource.data.get('isVerified', false) == resource.data.get('isVerified', false)
+                    ) || isSuperAdmin();
+      allow delete: if isSuperAdmin();
     }
 
-    // 2. Students collection
+    // 2. Students collection — students cannot tamper with academic or verification fields
     match /students/{studentId} {
-      allow read: if isAuthenticated();
-      allow create: if isAuthenticated() && request.auth.uid == studentId;
-      allow update: if isOwner(studentId) || isTpoAdmin();
+      allow read: if isOwner(studentId) || isTpoAdmin() || isRecruiter();
+      allow create: if isOwner(studentId) &&
+                    request.resource.data.get('isVerified', false) == false;
+      allow update: if (
+                      isOwner(studentId) &&
+                      request.resource.data.get('currentCgpa', null) == resource.data.get('currentCgpa', null) &&
+                      request.resource.data.get('activeBacklogs', null) == resource.data.get('activeBacklogs', null) &&
+                      request.resource.data.get('isVerified', false) == resource.data.get('isVerified', false)
+                    ) || isTpoAdmin();
       allow delete: if isTpoAdmin();
     }
 
@@ -82,10 +97,12 @@ service cloud.firestore {
       allow write: if isAuthenticated() && request.resource.data.studentId == request.auth.uid;
     }
 
-    // 8. Notifications
+    // 8. Notifications — only admins create; users manage only their own
     match /notifications/{notificationId} {
       allow read: if isAuthenticated() && resource.data.userId == request.auth.uid;
-      allow write: if isAuthenticated();
+      allow create: if isTpoAdmin();
+      allow update: if isAuthenticated() && resource.data.userId == request.auth.uid;
+      allow delete: if isTpoAdmin() || (isAuthenticated() && resource.data.userId == request.auth.uid);
     }
 
     // 9. Approvals & Administrative decisions

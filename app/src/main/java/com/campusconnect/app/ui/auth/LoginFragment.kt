@@ -11,6 +11,7 @@ import androidx.fragment.app.Fragment
 import androidx.fragment.app.viewModels
 import androidx.navigation.NavOptions
 import androidx.navigation.fragment.findNavController
+import com.campusconnect.app.BuildConfig
 import com.campusconnect.app.R
 import com.campusconnect.app.data.model.User
 import com.campusconnect.app.databinding.FragmentLoginBinding
@@ -84,6 +85,12 @@ class LoginFragment : Fragment() {
             } else {
                 binding.tilEmail.error = "Enter your email to reset password"
             }
+        }
+
+        if (!BuildConfig.DEBUG) {
+            binding.btnDemoStudent.visibility = View.GONE
+            binding.btnDemoAdmin.visibility = View.GONE
+            binding.btnDemoSuper.visibility = View.GONE
         }
 
         binding.btnDemoStudent.setOnClickListener {

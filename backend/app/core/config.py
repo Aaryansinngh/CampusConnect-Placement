@@ -4,14 +4,23 @@ from pydantic import AnyHttpUrl, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
+INSECURE_SECRET_KEYS = {
+    "",
+    "campusconnect-ultra-secure-jwt-secret-key-production-ready-32-bytes",
+    "replace_with_a_secure_random_secret_key_min_32_chars",
+    "secret",
+    "changeme",
+}
+
+
 class Settings(BaseSettings):
     PROJECT_NAME: str = "CampusConnect"
     API_V1_STR: str = "/api"
     ENVIRONMENT: str = "development"
     DEBUG: bool = True
 
-    # Security & Tokens
-    SECRET_KEY: str = "campusconnect-ultra-secure-jwt-secret-key-production-ready-32-bytes"
+    # Security & Tokens (must be provided via environment outside tests)
+    SECRET_KEY: str = ""
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
     REFRESH_TOKEN_EXPIRE_DAYS: int = 7
@@ -45,6 +54,17 @@ class Settings(BaseSettings):
 
     # Rate Limiting
     AUTH_RATE_LIMIT_PER_MINUTE: int = 30
+
+    def validate_runtime_security(self) -> None:
+        """Refuse to start outside tests if SECRET_KEY is missing, default, or weak."""
+        if self.ENVIRONMENT.strip().lower() == "test":
+            return
+        key = (self.SECRET_KEY or "").strip()
+        if key in INSECURE_SECRET_KEYS or len(key) < 32:
+            raise RuntimeError(
+                "Insecure or missing SECRET_KEY. Set a random SECRET_KEY (>= 32 characters) "
+                "in your environment before starting CampusConnect."
+            )
 
     model_config = SettingsConfigDict(
         env_file=".env",

@@ -21,6 +21,14 @@ from app.models.announcement import Announcement
 
 
 def seed_database():
+    from app.core.config import settings
+
+    if settings.ENVIRONMENT.strip().lower() not in ("development", "test"):
+        raise RuntimeError(
+            f"Refusing to seed demo accounts in ENVIRONMENT='{settings.ENVIRONMENT}'. "
+            "Seeding is allowed only in development/test environments."
+        )
+
     print("[Seed] Initializing CampusConnect database seeding...")
 
     # Ensure tables exist

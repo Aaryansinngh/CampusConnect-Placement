@@ -101,28 +101,30 @@ export const AdminLoginPage: React.FC = () => {
             </button>
           </form>
 
-          {/* Quick Demo Credentials */}
-          <div className="mt-8 pt-6 border-t border-slate-100">
-            <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-3 text-center">
-              Quick Demo Administrative Accounts
-            </p>
-            <div className="grid grid-cols-2 gap-2">
-              <button
-                type="button"
-                onClick={() => setDemoAccount('tpo@apex.edu', 'TpoPassword123!')}
-                className="py-2.5 px-3 text-xs font-semibold rounded-xl border border-slate-200 hover:border-amber-400 hover:bg-amber-50 text-slate-700 transition text-center"
-              >
-                TPO Admin (Apex)
-              </button>
-              <button
-                type="button"
-                onClick={() => setDemoAccount('superadmin@campusconnect.edu', 'AdminSecure2026!')}
-                className="py-2.5 px-3 text-xs font-semibold rounded-xl border border-slate-200 hover:border-amber-400 hover:bg-amber-50 text-slate-700 transition text-center"
-              >
-                Super Admin
-              </button>
+          {/* Quick Demo Credentials (development builds only) */}
+          {import.meta.env.DEV && (
+            <div className="mt-8 pt-6 border-t border-slate-100">
+              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500 mb-3 text-center">
+                Quick Demo Administrative Accounts
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setDemoAccount('tpo@apex.edu', 'TpoPassword123!')}
+                  className="py-2.5 px-3 text-xs font-semibold rounded-xl border border-slate-200 hover:border-amber-400 hover:bg-amber-50 text-slate-700 transition text-center"
+                >
+                  TPO Admin (Apex)
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDemoAccount('superadmin@campusconnect.edu', 'AdminSecure2026!')}
+                  className="py-2.5 px-3 text-xs font-semibold rounded-xl border border-slate-200 hover:border-amber-400 hover:bg-amber-50 text-slate-700 transition text-center"
+                >
+                  Super Admin
+                </button>
+              </div>
             </div>
-          </div>
+          )}
         </div>
 
         <div className="flex items-center justify-center gap-2 mt-6 text-xs text-slate-400">
