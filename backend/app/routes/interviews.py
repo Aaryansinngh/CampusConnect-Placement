@@ -5,11 +5,16 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select, update, and_
 from app.core.database import get_db
-from app.core.dependencies import get_current_active_user, get_current_student, require_roles
+from app.core.dependencies import (
+    get_current_active_user,
+    get_current_student,
+    require_roles,
+    assert_drive_access,
+    assert_round_access,
+)
 from app.models.user import User, UserRole
 from app.models.student import Student
 from app.models.recruiter import Recruiter
-from app.models.placement_drive import PlacementDrive, DriveStatus
 from app.models.recruitment_round import RecruitmentRound
 from app.models.interview_slot import InterviewSlot
 from app.models.interview_booking import InterviewBooking, BookingStatus
@@ -23,26 +28,6 @@ from app.schemas.interview import (
 router = APIRouter(prefix="/interviews", tags=["Interviews & Slot Booking"])
 
 
-async def _assert_drive_access(db: AsyncSession, drive_id: str, current_user: User, write: bool = False) -> PlacementDrive:
-    drive = (await db.execute(select(PlacementDrive).where(PlacementDrive.id == drive_id))).scalar_one_or_none()
-    if not drive:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Placement drive not found.")
-
-    if current_user.role == UserRole.RECRUITER.value:
-        rec = (await db.execute(select(Recruiter).where(Recruiter.user_id == current_user.id))).scalar_one_or_none()
-        if not rec or str(drive.company_id) != str(rec.company_id):
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied to another company's placement drive.")
-    elif current_user.role == UserRole.TPO_ADMIN.value:
-        if not current_user.university_id or str(drive.university_id) != str(current_user.university_id):
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied to drive from another university.")
-    elif current_user.role == UserRole.STUDENT.value:
-        if write or str(drive.university_id) != str(current_user.university_id):
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied to this placement drive.")
-        if drive.status not in [DriveStatus.APPROVED.value, DriveStatus.ACTIVE.value]:
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="This placement drive is not visible to students.")
-    return drive
-
-
 # --- Rounds Endpoints ---
 
 @router.post("/rounds", response_model=RoundResponse, status_code=status.HTTP_201_CREATED)
@@ -51,7 +36,7 @@ async def create_recruitment_round(
     current_user: User = Depends(require_roles(UserRole.RECRUITER, UserRole.TPO_ADMIN, UserRole.SUPER_ADMIN)),
     db: AsyncSession = Depends(get_db)
 ):
-    await _assert_drive_access(db, payload.drive_id, current_user, write=True)
+    await assert_drive_access(db, payload.drive_id, current_user, write=True)
     round_id = str(uuid.uuid4())
     new_round = RecruitmentRound(
         id=round_id,
@@ -75,7 +60,7 @@ async def list_rounds_for_drive(
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db)
 ):
-    await _assert_drive_access(db, drive_id, current_user, write=False)
+    await assert_drive_access(db, drive_id, current_user, write=False)
     stmt = select(RecruitmentRound).where(RecruitmentRound.drive_id == drive_id).order_by(RecruitmentRound.round_order)
     res = await db.execute(stmt)
     return res.scalars().all()
@@ -89,10 +74,7 @@ async def create_single_slot(
     current_user: User = Depends(require_roles(UserRole.RECRUITER, UserRole.TPO_ADMIN, UserRole.SUPER_ADMIN)),
     db: AsyncSession = Depends(get_db)
 ):
-    round_obj = (await db.execute(select(RecruitmentRound).where(RecruitmentRound.id == payload.round_id))).scalar_one_or_none()
-    if not round_obj:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Recruitment round not found.")
-    await _assert_drive_access(db, round_obj.drive_id, current_user, write=True)
+    await assert_round_access(db, payload.round_id, current_user, write=True)
 
     recruiter_id = None
     if current_user.role == UserRole.RECRUITER.value:
@@ -133,10 +115,7 @@ async def bulk_generate_slots(
             detail="End time must be after start time."
         )
 
-    round_obj = (await db.execute(select(RecruitmentRound).where(RecruitmentRound.id == payload.round_id))).scalar_one_or_none()
-    if not round_obj:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Recruitment round not found.")
-    await _assert_drive_access(db, round_obj.drive_id, current_user, write=True)
+    await assert_round_access(db, payload.round_id, current_user, write=True)
 
     recruiter_id = None
     if current_user.role == UserRole.RECRUITER.value:
@@ -179,10 +158,7 @@ async def list_slots_for_round(
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db)
 ):
-    round_obj = (await db.execute(select(RecruitmentRound).where(RecruitmentRound.id == round_id))).scalar_one_or_none()
-    if not round_obj:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Recruitment round not found.")
-    await _assert_drive_access(db, round_obj.drive_id, current_user, write=False)
+    await assert_round_access(db, round_id, current_user, write=False)
 
     stmt = select(InterviewSlot).where(
         InterviewSlot.round_id == round_id,

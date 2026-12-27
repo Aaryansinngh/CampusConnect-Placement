@@ -83,6 +83,10 @@ async def list_departments(
 ):
     stmt = select(Department)
     if university_id:
+        if not current_user:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required to filter departments by university_id.")
+        if current_user.role != UserRole.SUPER_ADMIN.value and str(current_user.university_id) != str(university_id):
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied to departments from another university.")
         stmt = stmt.where(Department.university_id == university_id)
     elif university_code:
         u_res = await db.execute(select(University).where(University.code == university_code.upper().strip()))
@@ -93,8 +97,11 @@ async def list_departments(
                 detail=f"University with code '{university_code}' not found."
             )
         stmt = stmt.where(Department.university_id == univ.id)
-    elif current_user and current_user.university_id:
-        stmt = stmt.where(Department.university_id == current_user.university_id)
+    elif current_user:
+        if current_user.university_id and current_user.role != UserRole.SUPER_ADMIN.value:
+            stmt = stmt.where(Department.university_id == current_user.university_id)
+    else:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required.")
     res = await db.execute(stmt)
     return res.scalars().all()
 

@@ -237,3 +237,19 @@ async def test_tpo_stats_scoped_to_university(client: AsyncClient, idor_world):
     # Univ 1 has 1 application (APPLIED) and 0 SELECTED (Univ 2 has the SELECTED app)
     assert data["total_applications"] == 1
     assert data["students_placed"] == 0
+
+
+@pytest.mark.asyncio
+async def test_departments_auth_and_university_isolation(client: AsyncClient, idor_world):
+    # Unauthenticated unscoped and university_id queries are rejected
+    assert (await client.get("/api/admin/departments")).status_code == 401
+    assert (await client.get("/api/admin/departments", params={"university_id": idor_world["u1"]})).status_code == 401
+
+    # TPO 2 cannot list Univ 1 departments by university_id
+    tpo2_tok = await _login(client, idor_world["tpo2_email"], "Pass1234!")
+    res = await client.get(
+        "/api/admin/departments",
+        params={"university_id": idor_world["u1"]},
+        headers={"Authorization": f"Bearer {tpo2_tok}"},
+    )
+    assert res.status_code == 403

@@ -6,10 +6,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 from app.core.database import get_db
-from app.core.dependencies import get_current_active_user, get_current_student, require_roles
+from app.core.dependencies import get_current_active_user, get_current_student, require_roles, assert_drive_access
 from app.models.user import User, UserRole
 from app.models.student import Student
-from app.models.recruiter import Recruiter
 from app.models.placement_drive import PlacementDrive, DriveStatus
 from app.models.application import Application, ApplicationStatus
 from app.models.eligibility import EligibilityCriteria
@@ -106,17 +105,7 @@ async def get_drive_applications(
     current_user: User = Depends(require_roles(UserRole.RECRUITER, UserRole.TPO_ADMIN, UserRole.SUPER_ADMIN)),
     db: AsyncSession = Depends(get_db)
 ):
-    drive = (await db.execute(select(PlacementDrive).where(PlacementDrive.id == drive_id))).scalar_one_or_none()
-    if not drive:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Placement drive not found.")
-
-    if current_user.role == UserRole.RECRUITER.value:
-        rec = (await db.execute(select(Recruiter).where(Recruiter.user_id == current_user.id))).scalar_one_or_none()
-        if not rec or str(drive.company_id) != str(rec.company_id):
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied to applications for another company's drive.")
-    elif current_user.role == UserRole.TPO_ADMIN.value:
-        if not current_user.university_id or str(drive.university_id) != str(current_user.university_id):
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied to applications from another university.")
+    await assert_drive_access(db, drive_id, current_user, write=False)
 
     stmt = select(Application).where(Application.drive_id == drive_id)
     if status_filter:
@@ -132,20 +121,13 @@ async def update_application_status(
     current_user: User = Depends(require_roles(UserRole.RECRUITER, UserRole.TPO_ADMIN, UserRole.SUPER_ADMIN)),
     db: AsyncSession = Depends(get_db)
 ):
-    stmt = select(Application).options(selectinload(Application.drive)).where(Application.id == application_id)
+    stmt = select(Application).where(Application.id == application_id)
     res = await db.execute(stmt)
     application = res.scalar_one_or_none()
     if not application:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Application not found.")
 
-    drive = application.drive
-    if current_user.role == UserRole.RECRUITER.value:
-        rec = (await db.execute(select(Recruiter).where(Recruiter.user_id == current_user.id))).scalar_one_or_none()
-        if not rec or not drive or str(drive.company_id) != str(rec.company_id):
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied to application for another company's drive.")
-    elif current_user.role == UserRole.TPO_ADMIN.value:
-        if not current_user.university_id or not drive or str(drive.university_id) != str(current_user.university_id):
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied to application from another university.")
+    await assert_drive_access(db, application.drive_id, current_user, write=True)
 
     application.status = payload.status.upper()
     if payload.withdrawal_reason:

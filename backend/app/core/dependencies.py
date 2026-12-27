@@ -118,3 +118,108 @@ async def get_current_recruiter(
             detail="Recruiter profile not found for this user account."
         )
     return recruiter
+
+
+# --- Shared Authorization & Ownership Helpers ---
+
+async def get_recruiter_or_403(db: AsyncSession, current_user: User) -> Recruiter:
+    rec = (await db.execute(select(Recruiter).where(Recruiter.user_id == current_user.id))).scalar_one_or_none()
+    if not rec:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Recruiter profile not found."
+        )
+    return rec
+
+
+def assert_same_university(current_user: User, target_university_id: str, resource: str = "resource") -> None:
+    if current_user.role == UserRole.SUPER_ADMIN.value:
+        return
+    if not current_user.university_id or str(current_user.university_id) != str(target_university_id):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"Access denied to {resource} from another university."
+        )
+
+
+async def assert_drive_access(
+    db: AsyncSession,
+    drive_id: str,
+    current_user: User,
+    write: bool = False,
+    load_options: Optional[List] = None,
+):
+    from app.models.placement_drive import PlacementDrive, DriveStatus
+
+    stmt = select(PlacementDrive).where(PlacementDrive.id == drive_id)
+    if load_options:
+        stmt = stmt.options(*load_options)
+    drive = (await db.execute(stmt)).scalar_one_or_none()
+    if not drive:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Placement drive not found.")
+
+    if current_user.role == UserRole.SUPER_ADMIN.value:
+        return drive
+    if current_user.role == UserRole.RECRUITER.value:
+        rec = await get_recruiter_or_403(db, current_user)
+        if str(drive.company_id) != str(rec.company_id):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Access denied to another company's placement drive."
+            )
+    elif current_user.role == UserRole.TPO_ADMIN.value:
+        assert_same_university(current_user, drive.university_id, "drive")
+    elif current_user.role == UserRole.STUDENT.value:
+        if write:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied to modify placement drive.")
+        assert_same_university(current_user, drive.university_id, "drive")
+        if drive.status not in [DriveStatus.APPROVED.value, DriveStatus.ACTIVE.value]:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="This placement drive is not visible to students."
+            )
+    return drive
+
+
+async def assert_round_access(
+    db: AsyncSession,
+    round_id: str,
+    current_user: User,
+    write: bool = False,
+):
+    from app.models.recruitment_round import RecruitmentRound
+
+    round_obj = (await db.execute(select(RecruitmentRound).where(RecruitmentRound.id == round_id))).scalar_one_or_none()
+    if not round_obj:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Recruitment round not found.")
+    drive = await assert_drive_access(db, round_obj.drive_id, current_user, write=write)
+    return round_obj, drive
+
+
+async def assert_student_read_access(db: AsyncSession, student: Student, current_user: User) -> None:
+    if current_user.role == UserRole.SUPER_ADMIN.value:
+        return
+    if current_user.role == UserRole.TPO_ADMIN.value:
+        assert_same_university(current_user, student.university_id, "student")
+        return
+    if current_user.role == UserRole.RECRUITER.value:
+        from app.models.application import Application
+        from app.models.placement_drive import PlacementDrive
+
+        rec = await get_recruiter_or_403(db, current_user)
+        applied_stmt = (
+            select(Application.id)
+            .join(PlacementDrive, Application.drive_id == PlacementDrive.id)
+            .where(
+                Application.student_id == student.id,
+                PlacementDrive.company_id == rec.company_id
+            )
+            .limit(1)
+        )
+        if (await db.execute(applied_stmt)).scalar_one_or_none() is None:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Access denied. Recruiters can only view students who applied to their company's drives."
+            )
+        return
+    raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied.")

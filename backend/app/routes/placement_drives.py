@@ -6,7 +6,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 from app.core.database import get_db
-from app.core.dependencies import get_current_active_user, get_current_recruiter, require_roles
+from app.core.dependencies import (
+    get_current_active_user,
+    get_current_recruiter,
+    require_roles,
+    assert_drive_access,
+    get_recruiter_or_403,
+)
 from app.models.user import User, UserRole
 from app.models.recruiter import Recruiter
 from app.models.company import Company, CompanyVerificationStatus
@@ -177,32 +183,16 @@ async def get_placement_drive(
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db)
 ):
-    stmt = (
-        select(PlacementDrive)
-        .options(
+    drive = await assert_drive_access(
+        db,
+        drive_id,
+        current_user,
+        write=False,
+        load_options=[
             selectinload(PlacementDrive.eligibility_criteria),
             selectinload(PlacementDrive.company),
-        )
-        .where(PlacementDrive.id == drive_id)
+        ],
     )
-    res = await db.execute(stmt)
-    drive = res.scalar_one_or_none()
-    if not drive:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Placement drive not found.")
-
-    if current_user.university_id and str(drive.university_id) != str(current_user.university_id):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied to drive from another university.")
-
-    if current_user.role == UserRole.RECRUITER.value:
-        rec = (await db.execute(select(Recruiter).where(Recruiter.user_id == current_user.id))).scalar_one_or_none()
-        if not rec or str(drive.company_id) != str(rec.company_id):
-            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied to another company's placement drive.")
-
-    if current_user.role == UserRole.STUDENT.value and drive.status not in [
-        DriveStatus.APPROVED.value, DriveStatus.ACTIVE.value
-    ]:
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="This placement drive is not visible to students.")
-
     return _drive_to_response(drive)
 
 
@@ -213,24 +203,16 @@ async def update_drive_status(
     current_user: User = Depends(require_roles(UserRole.TPO_ADMIN, UserRole.SUPER_ADMIN)),
     db: AsyncSession = Depends(get_db)
 ):
-    stmt = (
-        select(PlacementDrive)
-        .options(
+    drive = await assert_drive_access(
+        db,
+        drive_id,
+        current_user,
+        write=True,
+        load_options=[
             selectinload(PlacementDrive.eligibility_criteria),
             selectinload(PlacementDrive.company),
-        )
-        .where(PlacementDrive.id == drive_id)
+        ],
     )
-    res = await db.execute(stmt)
-    drive = res.scalar_one_or_none()
-    if not drive:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Placement drive not found.")
-
-    if current_user.role == UserRole.TPO_ADMIN.value and (
-        not current_user.university_id or str(drive.university_id) != str(current_user.university_id)
-    ):
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Access denied to drive from another university.")
-
     drive.status = payload.status.upper()
     await db.commit()
     await db.refresh(drive)
