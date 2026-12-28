@@ -12,6 +12,7 @@ from app.core.security import (
 )
 from app.core.rate_limit import enforce_auth_rate_limit
 from app.core.dependencies import get_current_active_user, require_roles, oauth2_scheme
+from app.services.firebase_sync_service import sync_user_university_to_firestore
 from app.models.user import User, UserRole
 from app.models.university import University
 from app.models.department import Department
@@ -110,6 +111,15 @@ async def register_student(
     db.add(new_student)
     await db.commit()
     await db.refresh(new_user)
+
+    sync_user_university_to_firestore(
+        user_id=new_user.id,
+        email=new_user.email,
+        role=new_user.role,
+        university_id=university.id,
+        student_id=new_student.id,
+        full_name=new_student.full_name,
+    )
 
     return new_user
 
@@ -220,6 +230,14 @@ async def create_tpo_account(
     db.add(tpo_user)
     await db.commit()
     await db.refresh(tpo_user)
+
+    sync_user_university_to_firestore(
+        user_id=tpo_user.id,
+        email=tpo_user.email,
+        role=tpo_user.role,
+        university_id=payload.university_id,
+    )
+
     return tpo_user
 
 

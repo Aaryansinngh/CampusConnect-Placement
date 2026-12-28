@@ -69,23 +69,25 @@ object FirebaseManager {
             uid = uid,
             name = name.trim(),
             email = trimmedEmail,
-            role = role,
+            role = User.ROLE_STUDENT,
             studentId = studentId.trim(),
             createdAt = System.currentTimeMillis()
         )
 
-        // 1. Save in Firestore users collection
-        val userMap = hashMapOf(
+        // 1. Save in Firestore users collection (without universityId; trusted server-side sync sets universityId)
+        val userMap = hashMapOf<String, Any>(
             "uid" to user.uid,
             "name" to user.name,
             "email" to user.email,
-            "role" to user.role,
+            "role" to User.ROLE_STUDENT,
             "studentId" to user.studentId,
+            "isVerified" to false,
             "createdAt" to user.createdAt
         )
         firestore.collection(COLLECTION_USERS).document(uid).set(userMap).await()
 
-        // 2. Save in Firestore students collection
+        // 2. Save safe self-editable fields in Firestore students collection
+        // (Omit currentCgpa, activeBacklogs, and universityId so client sign-up satisfies firestore.rules)
         val studentProfile = StudentProfile(
             id = uid,
             userId = uid,
@@ -94,13 +96,13 @@ object FirebaseManager {
             registrationNumber = user.studentId,
             degree = "B.Tech",
             graduationYear = 2026,
-            currentCgpa = 8.5,
+            currentCgpa = 0.0,
             activeBacklogs = 0,
             skills = listOf("Java", "Kotlin", "Problem Solving"),
             isVerified = false
         )
 
-        val studentMap = hashMapOf(
+        val studentMap = hashMapOf<String, Any>(
             "id" to studentProfile.id,
             "userId" to studentProfile.userId,
             "fullName" to studentProfile.fullName,
@@ -108,29 +110,13 @@ object FirebaseManager {
             "departmentId" to studentProfile.departmentId,
             "degree" to studentProfile.degree,
             "graduationYear" to studentProfile.graduationYear,
-            "currentCgpa" to studentProfile.currentCgpa,
-            "activeBacklogs" to studentProfile.activeBacklogs,
             "skills" to studentProfile.skills,
             "resumeUrl" to (studentProfile.resumeUrl ?: ""),
             "phoneNumber" to (studentProfile.phoneNumber ?: ""),
-            "isVerified" to studentProfile.isVerified,
+            "isVerified" to false,
             "updatedAt" to System.currentTimeMillis()
         )
         firestore.collection(COLLECTION_STUDENTS).document(uid).set(studentMap).await()
-
-        // 3. Save initial academic record
-        val academicRecordMap = hashMapOf(
-            "studentId" to uid,
-            "registrationNumber" to studentProfile.registrationNumber,
-            "cgpa" to studentProfile.currentCgpa,
-            "activeBacklogs" to studentProfile.activeBacklogs,
-            "graduationYear" to studentProfile.graduationYear,
-            "degree" to studentProfile.degree,
-            "departmentId" to studentProfile.departmentId,
-            "isVerified" to false,
-            "createdAt" to System.currentTimeMillis()
-        )
-        firestore.collection(COLLECTION_ACADEMIC_RECORDS).document(uid).set(academicRecordMap).await()
 
         Pair(user, studentProfile)
     }
