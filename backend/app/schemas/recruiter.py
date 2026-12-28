@@ -17,3 +17,8 @@ class RecruiterResponse(BaseModel):
 
 class RecruiterApproval(BaseModel):
     is_approved: bool
+
+
+class RecruiterCompanyLink(BaseModel):
+    company_id: str
+    is_approved: Optional[bool] = None

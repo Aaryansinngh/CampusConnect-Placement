@@ -64,4 +64,5 @@ def test_seed_database_refuses_production():
         capture_output=True,
         text=True,
     )
-    assert res.returncode != 0, "seed_database() must refuse to run in production"
+    assert res.returncode != 0
+    assert "Refusing to seed demo accounts in ENVIRONMENT='production'" in res.stderr

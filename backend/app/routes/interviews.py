@@ -202,6 +202,7 @@ async def book_interview_slot(
         ApplicationStatus.ASSESSMENT.value,
         ApplicationStatus.TECHNICAL_INTERVIEW.value,
         ApplicationStatus.HR_INTERVIEW.value,
+        "INTERVIEW_SCHEDULED",
     }
     if application.status not in eligible_statuses:
         raise HTTPException(

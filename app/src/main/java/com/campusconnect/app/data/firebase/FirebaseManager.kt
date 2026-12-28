@@ -351,9 +351,10 @@ object FirebaseManager {
     suspend fun saveApplicationToFirestore(
         app: ApplicationModel,
         studentName: String? = null,
-        studentRegNo: String? = null
+        studentRegNo: String? = null,
+        universityId: String? = null
     ): Boolean = withContext(Dispatchers.IO) {
-        val appMap = hashMapOf(
+        val appMap = hashMapOf<String, Any>(
             "id" to app.id,
             "driveId" to app.driveId,
             "studentId" to app.studentId,
@@ -367,6 +368,9 @@ object FirebaseManager {
             "withdrawalReason" to (app.withdrawalReason ?: ""),
             "timestamp" to System.currentTimeMillis()
         )
+        if (!universityId.isNullOrBlank()) {
+            appMap["universityId"] = universityId
+        }
         firestore.collection(COLLECTION_APPLICATIONS).document(app.id).set(appMap, SetOptions.merge()).await()
         true
     }
@@ -419,7 +423,12 @@ object FirebaseManager {
 
     // --- Firebase Storage: Resume Upload ---
 
-    suspend fun uploadResume(studentId: String, fileUri: Uri, fileName: String): String = withContext(Dispatchers.IO) {
+    suspend fun uploadResume(
+        studentId: String,
+        fileUri: Uri,
+        fileName: String,
+        universityId: String? = null
+    ): String = withContext(Dispatchers.IO) {
         val cleanFileName = fileName.replace("[^a-zA-Z0-9._-]".toRegex(), "_")
         val storageRef = storage.reference.child("resumes/$studentId/$cleanFileName")
 
@@ -432,7 +441,7 @@ object FirebaseManager {
 
         // Save resume record in Firestore
         val resumeId = UUID.randomUUID().toString()
-        val resumeMap = hashMapOf(
+        val resumeMap = hashMapOf<String, Any>(
             "id" to resumeId,
             "studentId" to studentId,
             "fileName" to cleanFileName,
@@ -440,6 +449,9 @@ object FirebaseManager {
             "storagePath" to storageRef.path,
             "uploadedAt" to System.currentTimeMillis()
         )
+        if (!universityId.isNullOrBlank()) {
+            resumeMap["universityId"] = universityId
+        }
         firestore.collection(COLLECTION_RESUMES).document(resumeId).set(resumeMap).await()
 
         // Update student profile with resumeUrl
@@ -553,11 +565,12 @@ object FirebaseManager {
         userId: String,
         title: String,
         message: String,
-        type: String = "GENERAL"
+        type: String = "GENERAL",
+        universityId: String? = null
     ) = withContext(Dispatchers.IO) {
         try {
             val notifId = UUID.randomUUID().toString()
-            val notifMap = hashMapOf(
+            val notifMap = hashMapOf<String, Any>(
                 "id" to notifId,
                 "userId" to userId,
                 "title" to title,
@@ -566,6 +579,9 @@ object FirebaseManager {
                 "read" to false,
                 "createdAt" to System.currentTimeMillis()
             )
+            if (!universityId.isNullOrBlank()) {
+                notifMap["universityId"] = universityId
+            }
             firestore.collection(COLLECTION_NOTIFICATIONS).document(notifId).set(notifMap).await()
         } catch (_: Exception) {}
     }

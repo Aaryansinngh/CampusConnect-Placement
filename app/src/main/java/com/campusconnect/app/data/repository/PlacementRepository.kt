@@ -368,7 +368,8 @@ class PlacementRepositoryImpl internal constructor(
                             FirebaseManager.saveApplicationToFirestore(
                                 app = app,
                                 studentName = profile?.fullName ?: sessionManager.getUser()?.name,
-                                studentRegNo = profile?.registrationNumber ?: sessionManager.getUser()?.studentId
+                                studentRegNo = profile?.registrationNumber ?: sessionManager.getUser()?.studentId,
+                                universityId = profile?.universityId
                             )
                         } catch (e: Exception) {
                             Log.w(TAG, "Firestore application sync failed: ${e.message}")
@@ -525,9 +526,15 @@ class PlacementRepositoryImpl internal constructor(
     }
 
     override suspend fun uploadResume(fileUri: Uri, fileName: String): Resource<String> = withContext(Dispatchers.IO) {
-        val studentId = sessionManager.getStudentProfile()?.id ?: sessionManager.getUser()?.uid ?: "student_01"
+        val profile = sessionManager.getStudentProfile()
+        val studentId = profile?.id ?: sessionManager.getUser()?.uid ?: "student_01"
         try {
-            val downloadUrl = FirebaseManager.uploadResume(studentId, fileUri, fileName)
+            val downloadUrl = FirebaseManager.uploadResume(
+                studentId = studentId,
+                fileUri = fileUri,
+                fileName = fileName,
+                universityId = profile?.universityId
+            )
             try {
                 apiService.updateStudentProfile(StudentProfileUpdateRequest(resumeUrl = downloadUrl))
             } catch (e: Exception) {
