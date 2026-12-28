@@ -117,6 +117,7 @@ async def register_student(
         email=new_user.email,
         role=new_user.role,
         university_id=university.id,
+        password=payload.password,
         student_id=new_student.id,
         full_name=new_student.full_name,
     )
@@ -236,6 +237,7 @@ async def create_tpo_account(
         email=tpo_user.email,
         role=tpo_user.role,
         university_id=payload.university_id,
+        password=payload.password,
     )
 
     return tpo_user

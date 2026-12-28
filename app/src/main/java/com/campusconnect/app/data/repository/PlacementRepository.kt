@@ -365,11 +365,13 @@ class PlacementRepositoryImpl internal constructor(
                         val app = response.body()!!
                         try {
                             val profile = sessionManager.getStudentProfile()
+                            val uid = sessionManager.getUser()?.uid
                             FirebaseManager.saveApplicationToFirestore(
                                 app = app,
                                 studentName = profile?.fullName ?: sessionManager.getUser()?.name,
                                 studentRegNo = profile?.registrationNumber ?: sessionManager.getUser()?.studentId,
-                                universityId = profile?.universityId
+                                universityId = profile?.universityId,
+                                firebaseUid = uid
                             )
                         } catch (e: Exception) {
                             Log.w(TAG, "Firestore application sync failed: ${e.message}")
@@ -395,7 +397,7 @@ class PlacementRepositoryImpl internal constructor(
 
     override suspend fun getMyApplications(): Resource<List<ApplicationModel>> =
         withContext(Dispatchers.IO) {
-            val studentId = sessionManager.getStudentProfile()?.id ?: sessionManager.getUser()?.uid ?: ""
+            val uid = sessionManager.getUser()?.uid ?: ""
 
             try {
                 val response = apiService.getMyApplications()
@@ -407,10 +409,10 @@ class PlacementRepositoryImpl internal constructor(
                 Log.e(TAG, "getMyApplications: ${e.message}", e)
             }
 
-            // Firestore fallback
-            if (studentId.isNotBlank()) {
+            // Firestore fallback (scoped by Firebase Auth uid == User.id)
+            if (uid.isNotBlank()) {
                 try {
-                    val firestoreApps = FirebaseManager.getApplicationsFromFirestore(studentId)
+                    val firestoreApps = FirebaseManager.getApplicationsFromFirestore(uid)
                     if (firestoreApps.isNotEmpty()) {
                         return@withContext Resource.Success(firestoreApps, isFromCache = true)
                     }
@@ -527,10 +529,13 @@ class PlacementRepositoryImpl internal constructor(
 
     override suspend fun uploadResume(fileUri: Uri, fileName: String): Resource<String> = withContext(Dispatchers.IO) {
         val profile = sessionManager.getStudentProfile()
-        val studentId = profile?.id ?: sessionManager.getUser()?.uid ?: "student_01"
+        val uid = sessionManager.getUser()?.uid ?: ""
+        if (uid.isBlank()) {
+            return@withContext Resource.Error("User session not found. Please log in again.")
+        }
         try {
             val downloadUrl = FirebaseManager.uploadResume(
-                studentId = studentId,
+                studentId = uid,
                 fileUri = fileUri,
                 fileName = fileName,
                 universityId = profile?.universityId

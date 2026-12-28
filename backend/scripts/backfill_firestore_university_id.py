@@ -1,14 +1,11 @@
 """
 Backfill missing/stale `universityId` fields in Firestore from PostgreSQL.
 
-Collections updated:
-  - users
-  - students
-  - applications
-  - resumes
-  - notifications
-
-Safety defaults:
+Security invariants:
+  - Identity for users/students/resumes/notifications comes ONLY from Firebase Auth
+    (verified email and Auth uid) and PostgreSQL, NEVER from user-editable Firestore fields.
+  - Never matches on registration_number alone.
+  - Any missing, unverified, forged, or ambiguous record is logged and reported as unmatched.
   - Dry-run by default (pass --apply to write).
   - Refuses to write to production Firestore (requires FIRESTORE_EMULATOR_HOST when --apply is used).
 """
@@ -17,7 +14,8 @@ import argparse
 import logging
 import os
 import sys
-from typing import Any, Dict, List, Optional, Tuple
+from collections import defaultdict
+from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -33,51 +31,60 @@ logger = logging.getLogger("backfill_university_id")
 
 
 def _get_firestore_db(project_id: Optional[str] = None):
-    import firebase_admin
-    from firebase_admin import credentials, firestore
+    from app.services.firebase_sync_service import get_firestore_client
 
-    emulator_host = os.environ.get("FIRESTORE_EMULATOR_HOST", "").strip()
-    target_project = project_id or os.environ.get("FIREBASE_PROJECT_ID") or "campusconnect-b895f"
+    db = get_firestore_client(project_id=project_id)
+    if db is None:
+        raise RuntimeError("Firestore client is not configured.")
+    return db
 
-    if not firebase_admin._apps:
-        if emulator_host:
-            from google.auth.credentials import AnonymousCredentials
 
-            class _EmulatorCredential(credentials.Base):
-                def get_credential(self):
-                    return AnonymousCredentials()
+def _load_firebase_auth_identities(auth_users: Optional[Iterable[Any]] = None) -> Dict[str, Any]:
+    """
+    Build trusted identity maps from Firebase Auth ONLY (uid + email_verified == True).
+    Detects duplicate verified emails across multiple Firebase Auth UIDs as ambiguous.
+    """
+    if auth_users is None:
+        from firebase_admin import auth as fb_auth
+        auth_users = fb_auth.list_users().iterate_all()
 
-            firebase_admin.initialize_app(_EmulatorCredential(), options={"projectId": target_project})
+    verified_email_by_uid: Dict[str, str] = {}
+    uids_by_verified_email: Dict[str, List[str]] = defaultdict(list)
+    unverified_uids: set[str] = set()
+
+    for user_rec in auth_users:
+        uid = str(getattr(user_rec, "uid", "") or "")
+        email = (getattr(user_rec, "email", None) or "").lower().strip()
+        email_verified = bool(getattr(user_rec, "email_verified", False))
+        if not uid:
+            continue
+        if email and email_verified:
+            verified_email_by_uid[uid] = email
+            uids_by_verified_email[email].append(uid)
         else:
-            creds_path = (settings.FIREBASE_CREDENTIALS_PATH or "").strip()
-            if creds_path and os.path.exists(creds_path):
-                cred = credentials.Certificate(creds_path)
-                firebase_admin.initialize_app(cred, options={"projectId": target_project})
-            else:
-                firebase_admin.initialize_app(options={"projectId": target_project})
-    return firestore.client()
+            unverified_uids.add(uid)
+
+    ambiguous_emails = {e for e, uids in uids_by_verified_email.items() if len(uids) > 1}
+    return {
+        "verified_email_by_uid": verified_email_by_uid,
+        "ambiguous_emails": ambiguous_emails,
+        "unverified_uids": unverified_uids,
+    }
 
 
-def _load_pg_lookups(session) -> Dict[str, Dict[str, str]]:
-    user_univ_by_id: Dict[str, str] = {}
-    user_univ_by_email: Dict[str, str] = {}
+def _load_pg_lookups(session) -> Dict[str, Any]:
+    user_by_id: Dict[str, User] = {}
+    users_by_email: Dict[str, List[User]] = defaultdict(list)
     for u in session.query(User).all():
-        if u.university_id:
-            uid_str = str(u.university_id)
-            user_univ_by_id[str(u.id)] = uid_str
-            if u.email:
-                user_univ_by_email[u.email.lower().strip()] = uid_str
+        user_by_id[str(u.id)] = u
+        if u.email:
+            users_by_email[u.email.lower().strip()].append(u)
 
-    student_univ_by_id: Dict[str, str] = {}
-    student_univ_by_user_id: Dict[str, str] = {}
-    student_univ_by_reg: Dict[str, str] = {}
+    student_by_user_id: Dict[str, Student] = {}
+    student_by_id: Dict[str, Student] = {}
     for st in session.query(Student).all():
-        if st.university_id:
-            univ_str = str(st.university_id)
-            student_univ_by_id[str(st.id)] = univ_str
-            student_univ_by_user_id[str(st.user_id)] = univ_str
-            if st.registration_number:
-                student_univ_by_reg[st.registration_number.strip()] = univ_str
+        student_by_id[str(st.id)] = st
+        student_by_user_id[str(st.user_id)] = st
 
     drive_univ_by_id: Dict[str, str] = {}
     for d in session.query(PlacementDrive).all():
@@ -86,64 +93,105 @@ def _load_pg_lookups(session) -> Dict[str, Dict[str, str]]:
 
     app_univ_by_id: Dict[str, str] = {}
     for a in session.query(Application).all():
-        univ_str = drive_univ_by_id.get(str(a.drive_id)) or student_univ_by_id.get(str(a.student_id))
+        st = student_by_id.get(str(a.student_id))
+        univ_str = drive_univ_by_id.get(str(a.drive_id)) or (str(st.university_id) if st and st.university_id else None)
         if univ_str:
             app_univ_by_id[str(a.id)] = univ_str
 
     return {
-        "user_by_id": user_univ_by_id,
-        "user_by_email": user_univ_by_email,
-        "student_by_id": student_univ_by_id,
-        "student_by_user_id": student_univ_by_user_id,
-        "student_by_reg": student_univ_by_reg,
-        "drive_by_id": drive_univ_by_id,
-        "app_by_id": app_univ_by_id,
+        "user_by_id": user_by_id,
+        "users_by_email": users_by_email,
+        "student_by_user_id": student_by_user_id,
+        "app_univ_by_id": app_univ_by_id,
     }
 
 
-def _resolve_university_id(collection: str, doc_id: str, data: Dict[str, Any], lookups: Dict[str, Dict[str, str]]) -> Tuple[Optional[str], str]:
+def _resolve_pg_user_for_uid(uid: str, auth_info: Dict[str, Any], pg: Dict[str, Any]) -> Tuple[Optional[User], str]:
+    """
+    Resolve a PostgreSQL User strictly from Firebase Auth uid and verified email.
+    Never reads email/uid from Firestore document data.
+    """
+    if uid in auth_info["unverified_uids"]:
+        return None, f"Firebase Auth user uid={uid!r} does not have a verified email"
+
+    verified_email = auth_info["verified_email_by_uid"].get(uid)
+    if not verified_email:
+        return None, f"uid={uid!r} not found in Firebase Auth with a verified email"
+
+    if verified_email in auth_info["ambiguous_emails"]:
+        return None, f"ambiguous: multiple Firebase Auth accounts share verified email={verified_email!r}"
+
+    pg_matches = pg["users_by_email"].get(verified_email, [])
+    if len(pg_matches) > 1:
+        return None, f"ambiguous: multiple PostgreSQL users share email={verified_email!r}"
+
+    pg_by_uid = pg["user_by_id"].get(uid)
+    pg_by_email = pg_matches[0] if len(pg_matches) == 1 else None
+
+    if pg_by_uid and pg_by_email and str(pg_by_uid.id) != str(pg_by_email.id):
+        return None, f"ambiguous: uid={uid!r} and verified email={verified_email!r} map to different PostgreSQL users"
+
+    resolved_user = pg_by_uid or pg_by_email
+    if not resolved_user:
+        return None, f"no PostgreSQL user for verified Firebase Auth uid={uid!r}, email={verified_email!r}"
+    if pg_by_uid and pg_by_uid.email and pg_by_uid.email.lower().strip() != verified_email:
+        return None, f"ambiguous: PostgreSQL user email does not match Firebase Auth verified email={verified_email!r}"
+    if not resolved_user.university_id:
+        return None, f"PostgreSQL user id={resolved_user.id!r} has no university_id"
+
+    return resolved_user, ""
+
+
+def _resolve_university_id(
+    collection: str,
+    doc_id: str,
+    data: Dict[str, Any],
+    auth_info: Dict[str, Any],
+    pg: Dict[str, Any],
+) -> Tuple[Optional[str], str]:
     if collection == "users":
-        uid = str(data.get("backendUserId") or data.get("uid") or doc_id)
-        email = str(data.get("email") or "").lower().strip()
-        resolved = lookups["user_by_id"].get(uid) or lookups["user_by_email"].get(email)
-        return resolved, f"no PostgreSQL user with university_id for uid={uid!r}, email={email!r}"
+        user, reason = _resolve_pg_user_for_uid(doc_id, auth_info, pg)
+        if not user:
+            return None, reason
+        return str(user.university_id), ""
 
     if collection == "students":
-        sid = str(data.get("backendStudentId") or data.get("id") or doc_id)
-        uid = str(data.get("userId") or doc_id)
-        reg = str(data.get("registrationNumber") or "").strip()
-        resolved = (
-            lookups["student_by_id"].get(sid)
-            or lookups["student_by_user_id"].get(uid)
-            or lookups["student_by_reg"].get(reg)
-        )
-        return resolved, f"no PostgreSQL student for id={sid!r}, userId={uid!r}, reg={reg!r}"
+        user, reason = _resolve_pg_user_for_uid(doc_id, auth_info, pg)
+        if not user:
+            return None, reason
+        st = pg["student_by_user_id"].get(str(user.id))
+        if not st or not st.university_id:
+            return None, f"no PostgreSQL student profile for verified user id={user.id!r}"
+        return str(st.university_id), ""
 
     if collection == "applications":
-        app_id = str(data.get("id") or doc_id)
-        drive_id = str(data.get("driveId") or "")
-        stu_id = str(data.get("studentId") or "")
-        resolved = (
-            lookups["app_by_id"].get(app_id)
-            or lookups["drive_by_id"].get(drive_id)
-            or lookups["student_by_id"].get(stu_id)
-            or lookups["student_by_user_id"].get(stu_id)
-        )
-        return resolved, f"no PostgreSQL drive/student for app={app_id!r}, driveId={drive_id!r}, studentId={stu_id!r}"
+        # Match strictly by Firestore document ID == PostgreSQL Application.id
+        resolved = pg["app_univ_by_id"].get(doc_id)
+        if not resolved:
+            return None, f"no PostgreSQL application for doc_id={doc_id!r}"
+        return resolved, ""
 
     if collection == "resumes":
-        stu_id = str(data.get("studentId") or "")
-        resolved = lookups["student_by_id"].get(stu_id) or lookups["student_by_user_id"].get(stu_id)
-        return resolved, f"no PostgreSQL student for studentId={stu_id!r}"
+        stu_uid = str(data.get("studentId") or "")
+        storage_path = str(data.get("storagePath") or "")
+        if not stu_uid or not storage_path.startswith(f"resumes/{stu_uid}/"):
+            return None, f"forged or mismatched resume storagePath={storage_path!r} for studentId={stu_uid!r}"
+        user, reason = _resolve_pg_user_for_uid(stu_uid, auth_info, pg)
+        if not user:
+            return None, reason
+        st = pg["student_by_user_id"].get(str(user.id))
+        if not st or not st.university_id:
+            return None, f"no PostgreSQL student for verified resume owner uid={stu_uid!r}"
+        return str(st.university_id), ""
 
     if collection == "notifications":
-        user_id = str(data.get("userId") or "")
-        resolved = (
-            lookups["user_by_id"].get(user_id)
-            or lookups["student_by_id"].get(user_id)
-            or lookups["student_by_user_id"].get(user_id)
-        )
-        return resolved, f"no PostgreSQL user/student for userId={user_id!r}"
+        user_uid = str(data.get("userId") or "")
+        if not user_uid:
+            return None, "missing userId on notification"
+        user, reason = _resolve_pg_user_for_uid(user_uid, auth_info, pg)
+        if not user:
+            return None, reason
+        return str(user.university_id), ""
 
     return None, f"unsupported collection {collection!r}"
 
@@ -154,6 +202,7 @@ def run_backfill(
     project_id: Optional[str] = None,
     session=None,
     firestore_db=None,
+    auth_users: Optional[Iterable[Any]] = None,
 ) -> Dict[str, Any]:
     if not dry_run:
         emulator_host = os.environ.get("FIRESTORE_EMULATOR_HOST", "").strip()
@@ -169,12 +218,13 @@ def run_backfill(
         session = SyncSessionLocal()
 
     try:
-        lookups = _load_pg_lookups(session)
+        pg = _load_pg_lookups(session)
     finally:
         if own_session:
             session.close()
 
     db = firestore_db or _get_firestore_db(project_id=project_id)
+    auth_info = _load_firebase_auth_identities(auth_users=auth_users)
     collections = ["users", "students", "applications", "resumes", "notifications"]
     summary: Dict[str, Dict[str, int]] = {}
     unmatched_records: List[str] = []
@@ -187,7 +237,7 @@ def run_backfill(
         for snap in db.collection(col).stream():
             stats["scanned"] += 1
             data = snap.to_dict() or {}
-            resolved_univ, reason = _resolve_university_id(col, snap.id, data, lookups)
+            resolved_univ, reason = _resolve_university_id(col, snap.id, data, auth_info, pg)
             if not resolved_univ:
                 stats["unmatched"] += 1
                 msg = f"{col}/{snap.id}: {reason}"
