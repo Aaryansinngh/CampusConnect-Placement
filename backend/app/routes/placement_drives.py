@@ -66,11 +66,9 @@ async def list_placement_drives(
     if current_user.university_id:
         stmt = stmt.where(PlacementDrive.university_id == current_user.university_id)
 
-    # Recruiters may only see their own company's drives
+    # Recruiters must be approved and may only see their own company's drives
     if current_user.role == UserRole.RECRUITER.value:
-        rec = (await db.execute(select(Recruiter).where(Recruiter.user_id == current_user.id))).scalar_one_or_none()
-        if not rec:
-            return []
+        rec = await get_recruiter_or_403(db, current_user)
         stmt = stmt.where(PlacementDrive.company_id == rec.company_id)
 
     # Students only see APPROVED or ACTIVE drives

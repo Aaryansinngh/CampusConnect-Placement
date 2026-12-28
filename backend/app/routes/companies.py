@@ -2,7 +2,7 @@ import uuid
 from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import select, func
 from app.core.database import get_db
 from app.core.dependencies import get_current_active_user, require_roles
 from app.models.user import User, UserRole
@@ -37,7 +37,7 @@ async def create_company(
     current_user: User = Depends(require_roles(UserRole.RECRUITER, UserRole.TPO_ADMIN, UserRole.SUPER_ADMIN)),
     db: AsyncSession = Depends(get_db)
 ):
-    stmt = select(Company).where(Company.name.ilike(payload.name.strip()))
+    stmt = select(Company).where(func.lower(Company.name) == payload.name.strip().lower())
     res = await db.execute(stmt)
     if res.scalar_one_or_none():
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Company name already registered.")

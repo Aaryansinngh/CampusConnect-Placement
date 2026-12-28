@@ -121,6 +121,11 @@ async def get_current_recruiter(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Recruiter profile not found for this user account."
         )
+    if not recruiter.is_approved:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Your recruiter account is pending administrator approval."
+        )
     return recruiter
 
 
@@ -132,6 +137,11 @@ async def get_recruiter_or_403(db: AsyncSession, current_user: User) -> Recruite
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Recruiter profile not found."
+        )
+    if not rec.is_approved:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Your recruiter account is pending administrator approval."
         )
     return rec
 

@@ -10,17 +10,27 @@ service firebase.storage {
       return isAuthenticated() && request.auth.uid == userId;
     }
 
-    function isAuthorisedStaff() {
-      return isAuthenticated() &&
-             firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role in ['TPO_ADMIN', 'SUPER_ADMIN'];
+    function getUserData() {
+      return firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data;
     }
 
-    // Student Resumes — readable only by the student owner and authorised TPO/Super Admin staff
+    function isAuthorisedStaffForStudent(studentId) {
+      return isAuthenticated() && (
+        getUserData().role == 'SUPER_ADMIN' ||
+        (
+          getUserData().role == 'TPO_ADMIN' &&
+          getUserData().get('universityId', '') != '' &&
+          firestore.get(/databases/(default)/documents/students/$(studentId)).data.get('universityId', '') == getUserData().universityId
+        )
+      );
+    }
+
+    // Student Resumes — readable only by the student owner, same-university TPO, or Super Admin
     match /resumes/{studentId}/{fileName} {
       allow write: if isOwner(studentId) &&
                    request.resource.size < 15 * 1024 * 1024;
 
-      allow read: if isOwner(studentId) || isAuthorisedStaff();
+      allow read: if isOwner(studentId) || isAuthorisedStaffForStudent(studentId);
     }
 
     // Profile photos

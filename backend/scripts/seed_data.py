@@ -20,6 +20,16 @@ from app.models.application import Application, ApplicationStatus
 from app.models.announcement import Announcement
 
 
+def _require_seed_password(env_var: str) -> str:
+    val = os.environ.get(env_var, "").strip()
+    if not val:
+        raise RuntimeError(
+            f"Missing required seed password environment variable '{env_var}'. "
+            "Set SEED_SUPER_ADMIN_PASSWORD, SEED_TPO_PASSWORD, SEED_RECRUITER_PASSWORD, and SEED_STUDENT_PASSWORD."
+        )
+    return val
+
+
 def seed_database():
     from app.core.config import settings
 
@@ -28,6 +38,15 @@ def seed_database():
             f"Refusing to seed demo accounts in ENVIRONMENT='{settings.ENVIRONMENT}'. "
             "Seeding is allowed only in development/test environments."
         )
+    if not settings.ENABLE_DEMO_SEED and os.environ.get("ENABLE_DEMO_SEED", "").strip().lower() != "true":
+        raise RuntimeError(
+            "Refusing to seed demo accounts without explicit opt-in (set ENABLE_DEMO_SEED=true)."
+        )
+
+    super_admin_pw = _require_seed_password("SEED_SUPER_ADMIN_PASSWORD")
+    tpo_pw = _require_seed_password("SEED_TPO_PASSWORD")
+    recruiter_pw = _require_seed_password("SEED_RECRUITER_PASSWORD")
+    student_pw = _require_seed_password("SEED_STUDENT_PASSWORD")
 
     print("[Seed] Initializing CampusConnect database seeding...")
 
@@ -82,31 +101,31 @@ def seed_database():
                 id=str(uuid.uuid4()),
                 university_id=university.id,
                 email="superadmin@campusconnect.edu",
-                hashed_password=hash_password("AdminSecure2026!"),
-                role=UserRole.SUPER_ADMIN.value,
-                is_active=True,
-                is_verified=True
-            )
-            session.add(super_admin)
-        else:
-            super_admin.hashed_password = hash_password("AdminSecure2026!")
-            super_admin.is_active = True
-            super_admin.is_verified = True
+                    hashed_password=hash_password(super_admin_pw),
+                    role=UserRole.SUPER_ADMIN.value,
+                    is_active=True,
+                    is_verified=True
+                )
+                session.add(super_admin)
+            else:
+                super_admin.hashed_password = hash_password(super_admin_pw)
+                super_admin.is_active = True
+                super_admin.is_verified = True
 
-        tpo_admin = session.query(User).filter(User.email == "tpo@apex.edu").first()
-        if not tpo_admin:
-            tpo_admin = User(
-                id=str(uuid.uuid4()),
-                university_id=university.id,
-                email="tpo@apex.edu",
-                hashed_password=hash_password("TpoPassword123!"),
+            tpo_admin = session.query(User).filter(User.email == "tpo@apex.edu").first()
+            if not tpo_admin:
+                tpo_admin = User(
+                    id=str(uuid.uuid4()),
+                    university_id=university.id,
+                    email="tpo@apex.edu",
+                    hashed_password=hash_password(tpo_pw),
                 role=UserRole.TPO_ADMIN.value,
                 is_active=True,
                 is_verified=True
             )
             session.add(tpo_admin)
-        else:
-            tpo_admin.hashed_password = hash_password("TpoPassword123!")
+            else:
+                tpo_admin.hashed_password = hash_password(tpo_pw)
             tpo_admin.is_active = True
             tpo_admin.is_verified = True
         session.flush()
@@ -176,7 +195,7 @@ def seed_database():
                         id=str(uuid.uuid4()),
                         university_id=None,
                         email=rec_email,
-                        hashed_password=hash_password("Recruiter123!"),
+                        hashed_password=hash_password(recruiter_pw),
                         role=UserRole.RECRUITER.value,
                         is_active=True,
                         is_verified=True
@@ -184,7 +203,7 @@ def seed_database():
                     session.add(rec_user)
                     session.flush()
                 else:
-                    rec_user.hashed_password = hash_password("Recruiter123!")
+                    rec_user.hashed_password = hash_password(recruiter_pw)
                     rec_user.role = UserRole.RECRUITER.value
                     rec_user.is_active = True
                     rec_user.is_verified = True
@@ -235,7 +254,7 @@ def seed_database():
                     id=str(uuid.uuid4()),
                     university_id=university.id,
                     email=email,
-                    hashed_password=hash_password("Student123!"),
+                    hashed_password=hash_password(student_pw),
                     role=UserRole.STUDENT.value,
                     is_active=True,
                     is_verified=True
@@ -243,7 +262,7 @@ def seed_database():
                 session.add(st_user)
                 session.flush()
             else:
-                st_user.hashed_password = hash_password("Student123!")
+                st_user.hashed_password = hash_password(student_pw)
                 st_user.is_active = True
                 st_user.is_verified = True
 

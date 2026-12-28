@@ -16,9 +16,24 @@ def reset_rate_limits() -> None:
         _hits.clear()
 
 
+def _resolve_client_ip(request: Request) -> str:
+    """Resolve client IP, honoring X-Forwarded-For only when peer is a trusted proxy."""
+    peer_ip = request.client.host if request.client else "unknown"
+    trusted = set(settings.TRUSTED_PROXIES or [])
+    if peer_ip in trusted:
+        xff = request.headers.get("x-forwarded-for", "")
+        hops = [ip.strip() for ip in xff.split(",") if ip.strip()]
+        for ip in reversed(hops):
+            if ip not in trusted:
+                return ip
+        if hops:
+            return hops[0]
+    return peer_ip
+
+
 def enforce_auth_rate_limit(request: Request, action: str) -> None:
     """Sliding-window per-IP rate limit for login and registration endpoints."""
-    client_ip = request.client.host if request.client else "unknown"
+    client_ip = _resolve_client_ip(request)
     key = (client_ip, action)
     now = time.monotonic()
     limit = settings.AUTH_RATE_LIMIT_PER_MINUTE

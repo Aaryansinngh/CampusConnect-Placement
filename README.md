@@ -113,8 +113,12 @@ python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 
-# Run migrations and seed development data
+# Run migrations and opt-in development seeding
+# (requires ENVIRONMENT=development, ENABLE_DEMO_SEED=true, and SEED_*_PASSWORD env vars)
 alembic upgrade head
+$env:ENVIRONMENT="development"; $env:ENABLE_DEMO_SEED="true"
+$env:SEED_SUPER_ADMIN_PASSWORD="<super-admin-pass>"; $env:SEED_TPO_PASSWORD="<tpo-pass>"
+$env:SEED_RECRUITER_PASSWORD="<recruiter-pass>"; $env:SEED_STUDENT_PASSWORD="<student-pass>"
 python scripts/seed_data.py
 
 # Start FastAPI server
@@ -163,15 +167,17 @@ npm run build
 
 ## 🔑 Demo Credentials
 
-| Role | Portal / Client | Email | Password | Permissions & Features |
+Set your own passwords via `SEED_SUPER_ADMIN_PASSWORD`, `SEED_TPO_PASSWORD`, `SEED_RECRUITER_PASSWORD`, and `SEED_STUDENT_PASSWORD` when running `scripts/seed_data.py` with `ENVIRONMENT=development` and `ENABLE_DEMO_SEED=true`.
+
+| Role | Portal / Client | Email | Password Source | Permissions & Features |
 | :--- | :--- | :--- | :--- | :--- |
-| **TPO Admin** | Web (`/admin/login`) | `tpo@apex.edu` | `Admin@1234` | Full placement administration, drive approvals, student registry, CGPA updates, circulars |
-| **Super Admin** | Web (`/admin/login`) | `superadmin@campusconnect.edu` | `Super@1234` | System-wide administrative oversight |
-| **Google Recruiter** | Web (`/login`) | `recruiter@google.com` | `Recruiter@1234` | Google drives, ATS candidate pipeline, candidate status progression, CSV export |
-| **Microsoft Recruiter**| Web (`/login`) | `recruiter@microsoft.com` | `Recruiter@1234` | Microsoft drives, ATS screening, slot management |
-| **Amazon Recruiter** | Web (`/login`) | `recruiter@amazon.com` | `Recruiter@1234` | Amazon drives, candidate review |
-| **Eligible Student** | Android App | `eligible.student@test.edu` | `Student@1234` | CGPA 8.8, 0 Backlogs (Eligible for all active drives; interview slot booking) |
-| **Ineligible Student**| Android App | `ineligible.student@test.edu` | `Student@1234` | CGPA 6.2, 2 Backlogs (Tests live eligibility rejection feedback) |
+| **TPO Admin** | Web (`/admin/login`) | `tpo@apex.edu` | `SEED_TPO_PASSWORD` | Full placement administration, drive approvals, student registry, CGPA updates, circulars |
+| **Super Admin** | Web (`/admin/login`) | `superadmin@campusconnect.edu` | `SEED_SUPER_ADMIN_PASSWORD` | System-wide administrative oversight |
+| **Google Recruiter** | Web (`/recruiter/login`) | `google.recruiter@google.com` | `SEED_RECRUITER_PASSWORD` | Google drives, ATS candidate pipeline, candidate status progression, CSV export |
+| **Microsoft Recruiter**| Web (`/recruiter/login`) | `microsoft.recruiter@microsoft.com` | `SEED_RECRUITER_PASSWORD` | Microsoft drives, ATS screening, slot management |
+| **Amazon Recruiter** | Web (`/recruiter/login`) | `amazon.recruiter@amazon.com` | `SEED_RECRUITER_PASSWORD` | Amazon drives, candidate review |
+| **Eligible Student** | Android App | `alex.cs@apex.edu` | `SEED_STUDENT_PASSWORD` | CGPA 9.4, 0 Backlogs (Eligible for all active drives; interview slot booking) |
+| **Filtered Student**| Android App | `devansh.it@apex.edu` | `SEED_STUDENT_PASSWORD` | CGPA 6.8, 2 Backlogs (Demonstrates ineligibility handling) |
 
 ---
 

@@ -77,9 +77,12 @@ pip install -r requirements.txt
 python -m alembic upgrade head
 ```
 
-### 4. Seed Development Data
-Populates a demo university (*Apex Institute of Technology*), departments, TPO admin, recruiters, 16 students, placement drives, and criteria:
+### 4. Seed Development Data (Opt-In)
+Populates a demo university (*Apex Institute of Technology*), departments, TPO admin, recruiters, 16 students, placement drives, and criteria. Requires `ENVIRONMENT=development`, `ENABLE_DEMO_SEED=true`, and `SEED_*_PASSWORD` environment variables:
 ```bash
+ENVIRONMENT=development ENABLE_DEMO_SEED=true \
+SEED_SUPER_ADMIN_PASSWORD=... SEED_TPO_PASSWORD=... \
+SEED_RECRUITER_PASSWORD=... SEED_STUDENT_PASSWORD=... \
 python scripts/seed_data.py
 ```
 
@@ -95,18 +98,20 @@ Alternative ReDoc:
 
 ---
 
-## 🔑 Development Seed Credentials
+## 🔑 Development Seed Accounts
 
-| Role | Email | Password | Access & Purpose |
+Passwords are read from `SEED_SUPER_ADMIN_PASSWORD`, `SEED_TPO_PASSWORD`, `SEED_RECRUITER_PASSWORD`, and `SEED_STUDENT_PASSWORD` (no default passwords are stored in code).
+
+| Role | Email | Password Env Var | Access & Purpose |
 | :--- | :--- | :--- | :--- |
-| **Super Admin** | `superadmin@campusconnect.edu` | `AdminSecure2026!` | Global platform governance & university onboarding |
-| **TPO Administrator** | `tpo@apex.edu` | `TpoPassword123!` | Apex Institute TPO: drive/company approvals, analytics, student verification |
-| **Recruiter (Google)** | `google.recruiter@google.com` | `Recruiter123!` | SDE-1 placement drive management, applicant tracking |
-| **Recruiter (Microsoft)** | `microsoft.recruiter@microsoft.com` | `Recruiter123!` | Cloud solutions drive management |
-| **Recruiter (Amazon)** | `amazon.recruiter@amazon.com` | `Recruiter123!` | Operations & systems drive management |
-| **Student (Eligible)** | `alex.cs@apex.edu` | `Student123!` | CSE, CGPA 9.4, 0 backlogs (Eligible for all drives) |
-| **Student (Eligible)** | `priya.it@apex.edu` | `Student123!` | IT, CGPA 8.8, 0 backlogs |
-| **Student (Filtered)** | `devansh.it@apex.edu` | `Student123!` | IT, CGPA 6.8, 2 backlogs (Demonstrates ineligibility handling) |
+| **Super Admin** | `superadmin@campusconnect.edu` | `SEED_SUPER_ADMIN_PASSWORD` | Global platform governance & university onboarding |
+| **TPO Administrator** | `tpo@apex.edu` | `SEED_TPO_PASSWORD` | Apex Institute TPO: drive approvals, analytics, student verification |
+| **Recruiter (Google)** | `google.recruiter@google.com` | `SEED_RECRUITER_PASSWORD` | SDE-1 placement drive management, applicant tracking |
+| **Recruiter (Microsoft)** | `microsoft.recruiter@microsoft.com` | `SEED_RECRUITER_PASSWORD` | Cloud solutions drive management |
+| **Recruiter (Amazon)** | `amazon.recruiter@amazon.com` | `SEED_RECRUITER_PASSWORD` | Operations & systems drive management |
+| **Student (Eligible)** | `alex.cs@apex.edu` | `SEED_STUDENT_PASSWORD` | CSE, CGPA 9.4, 0 backlogs (Eligible for all drives) |
+| **Student (Eligible)** | `priya.it@apex.edu` | `SEED_STUDENT_PASSWORD` | IT, CGPA 8.8, 0 backlogs |
+| **Student (Filtered)** | `devansh.it@apex.edu` | `SEED_STUDENT_PASSWORD` | IT, CGPA 6.8, 2 backlogs (Demonstrates ineligibility handling) |
 
 ---
 
