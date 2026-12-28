@@ -101,31 +101,31 @@ def seed_database():
                 id=str(uuid.uuid4()),
                 university_id=university.id,
                 email="superadmin@campusconnect.edu",
-                    hashed_password=hash_password(super_admin_pw),
-                    role=UserRole.SUPER_ADMIN.value,
-                    is_active=True,
-                    is_verified=True
-                )
-                session.add(super_admin)
-            else:
-                super_admin.hashed_password = hash_password(super_admin_pw)
-                super_admin.is_active = True
-                super_admin.is_verified = True
+                hashed_password=hash_password(super_admin_pw),
+                role=UserRole.SUPER_ADMIN.value,
+                is_active=True,
+                is_verified=True
+            )
+            session.add(super_admin)
+        else:
+            super_admin.hashed_password = hash_password(super_admin_pw)
+            super_admin.is_active = True
+            super_admin.is_verified = True
 
-            tpo_admin = session.query(User).filter(User.email == "tpo@apex.edu").first()
-            if not tpo_admin:
-                tpo_admin = User(
-                    id=str(uuid.uuid4()),
-                    university_id=university.id,
-                    email="tpo@apex.edu",
-                    hashed_password=hash_password(tpo_pw),
+        tpo_admin = session.query(User).filter(User.email == "tpo@apex.edu").first()
+        if not tpo_admin:
+            tpo_admin = User(
+                id=str(uuid.uuid4()),
+                university_id=university.id,
+                email="tpo@apex.edu",
+                hashed_password=hash_password(tpo_pw),
                 role=UserRole.TPO_ADMIN.value,
                 is_active=True,
                 is_verified=True
             )
             session.add(tpo_admin)
-            else:
-                tpo_admin.hashed_password = hash_password(tpo_pw)
+        else:
+            tpo_admin.hashed_password = hash_password(tpo_pw)
             tpo_admin.is_active = True
             tpo_admin.is_verified = True
         session.flush()

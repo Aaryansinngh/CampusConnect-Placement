@@ -35,18 +35,20 @@ service cloud.firestore {
       return isAuthenticated() && getUserData().role == 'RECRUITER';
     }
 
-    // 1. Users collection — owner or same-university TPO / Super Admin only; no role self-escalation
+    // 1. Users collection — owner or same-university TPO / Super Admin only; no role/universityId self-escalation or delete-recreate
     match /users/{userId} {
       allow read: if isOwner(userId) || isAdminForUniversity(resource.data.get('universityId', ''));
       allow create: if isOwner(userId) &&
                     request.resource.data.get('role', 'STUDENT') == 'STUDENT' &&
-                    request.resource.data.get('isVerified', false) == false;
+                    request.resource.data.get('isVerified', false) == false &&
+                    !('universityId' in request.resource.data);
       allow update: if (
                       isOwner(userId) &&
                       request.resource.data.get('role', resource.data.get('role', 'STUDENT')) == resource.data.get('role', 'STUDENT') &&
-                      request.resource.data.get('isVerified', resource.data.get('isVerified', false)) == resource.data.get('isVerified', false)
+                      request.resource.data.get('isVerified', resource.data.get('isVerified', false)) == resource.data.get('isVerified', false) &&
+                      request.resource.data.get('universityId', resource.data.get('universityId', '')) == resource.data.get('universityId', '')
                     ) || isSuperAdmin();
-      allow delete: if isOwner(userId) || isSuperAdmin();
+      allow delete: if isSuperAdmin();
 
       match /followedClubs/{clubId} {
         allow read, write: if isOwner(userId);
@@ -57,20 +59,22 @@ service cloud.firestore {
       }
     }
 
-    // 2. Students collection — owner & same-university TPO / Super Admin only
+    // 2. Students collection — owner & same-university TPO / Super Admin only; no universityId/academic tampering or delete-recreate
     match /students/{studentId} {
       allow read: if isOwner(studentId) || isAdminForUniversity(resource.data.get('universityId', ''));
       allow create: if (
                       isOwner(studentId) &&
                       !('currentCgpa' in request.resource.data) &&
                       !('activeBacklogs' in request.resource.data) &&
+                      !('universityId' in request.resource.data) &&
                       request.resource.data.get('isVerified', false) == false
                     ) || isAdminForUniversity(request.resource.data.get('universityId', ''));
       allow update: if (
                       isOwner(studentId) &&
                       request.resource.data.get('currentCgpa', null) == resource.data.get('currentCgpa', null) &&
                       request.resource.data.get('activeBacklogs', null) == resource.data.get('activeBacklogs', null) &&
-                      request.resource.data.get('isVerified', false) == resource.data.get('isVerified', false)
+                      request.resource.data.get('isVerified', false) == resource.data.get('isVerified', false) &&
+                      request.resource.data.get('universityId', resource.data.get('universityId', '')) == resource.data.get('universityId', '')
                     ) || (
                       isAdminForUniversity(resource.data.get('universityId', '')) &&
                       request.resource.data.get('universityId', '') == resource.data.get('universityId', '')
