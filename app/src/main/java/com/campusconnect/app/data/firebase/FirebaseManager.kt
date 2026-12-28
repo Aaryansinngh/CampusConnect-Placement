@@ -51,89 +51,7 @@ object FirebaseManager {
     val currentUserId: String?
         get() = auth.currentUser?.uid
 
-    // --- Authentication & User Profile ---
-
-    suspend fun registerUser(
-        name: String,
-        email: String,
-        pass: String,
-        studentId: String,
-        role: String = User.ROLE_STUDENT
-    ): Pair<User, StudentProfile> = withContext(Dispatchers.IO) {
-        val trimmedEmail = email.trim()
-        val authResult = auth.createUserWithEmailAndPassword(trimmedEmail, pass).await()
-        val fbUser = authResult.user ?: throw IllegalStateException("Firebase user creation failed.")
-        val uid = fbUser.uid
-
-        val user = User(
-            uid = uid,
-            name = name.trim(),
-            email = trimmedEmail,
-            role = role,
-            studentId = studentId.trim(),
-            createdAt = System.currentTimeMillis()
-        )
-
-        // 1. Save in Firestore users collection
-        val userMap = hashMapOf(
-            "uid" to user.uid,
-            "name" to user.name,
-            "email" to user.email,
-            "role" to user.role,
-            "studentId" to user.studentId,
-            "createdAt" to user.createdAt
-        )
-        firestore.collection(COLLECTION_USERS).document(uid).set(userMap).await()
-
-        // 2. Save in Firestore students collection
-        val studentProfile = StudentProfile(
-            id = uid,
-            userId = uid,
-            departmentId = "dept_cse",
-            fullName = user.name,
-            registrationNumber = user.studentId,
-            degree = "B.Tech",
-            graduationYear = 2026,
-            currentCgpa = 8.5,
-            activeBacklogs = 0,
-            skills = listOf("Java", "Kotlin", "Problem Solving"),
-            isVerified = false
-        )
-
-        val studentMap = hashMapOf(
-            "id" to studentProfile.id,
-            "userId" to studentProfile.userId,
-            "fullName" to studentProfile.fullName,
-            "registrationNumber" to studentProfile.registrationNumber,
-            "departmentId" to studentProfile.departmentId,
-            "degree" to studentProfile.degree,
-            "graduationYear" to studentProfile.graduationYear,
-            "currentCgpa" to studentProfile.currentCgpa,
-            "activeBacklogs" to studentProfile.activeBacklogs,
-            "skills" to studentProfile.skills,
-            "resumeUrl" to (studentProfile.resumeUrl ?: ""),
-            "phoneNumber" to (studentProfile.phoneNumber ?: ""),
-            "isVerified" to studentProfile.isVerified,
-            "updatedAt" to System.currentTimeMillis()
-        )
-        firestore.collection(COLLECTION_STUDENTS).document(uid).set(studentMap).await()
-
-        // 3. Save initial academic record
-        val academicRecordMap = hashMapOf(
-            "studentId" to uid,
-            "registrationNumber" to studentProfile.registrationNumber,
-            "cgpa" to studentProfile.currentCgpa,
-            "activeBacklogs" to studentProfile.activeBacklogs,
-            "graduationYear" to studentProfile.graduationYear,
-            "degree" to studentProfile.degree,
-            "departmentId" to studentProfile.departmentId,
-            "isVerified" to false,
-            "createdAt" to System.currentTimeMillis()
-        )
-        firestore.collection(COLLECTION_ACADEMIC_RECORDS).document(uid).set(academicRecordMap).await()
-
-        Pair(user, studentProfile)
-    }
+    // --- Authentication & User Profile (users are created on the FastAPI backend) ---
 
     suspend fun loginUser(email: String, pass: String): Pair<User, StudentProfile?> = withContext(Dispatchers.IO) {
         val trimmedEmail = email.trim()
@@ -352,12 +270,15 @@ object FirebaseManager {
         app: ApplicationModel,
         studentName: String? = null,
         studentRegNo: String? = null,
-        universityId: String? = null
+        universityId: String? = null,
+        firebaseUid: String? = null
     ): Boolean = withContext(Dispatchers.IO) {
+        val ownerUid = firebaseUid?.takeIf { it.isNotBlank() } ?: auth.currentUser?.uid ?: app.studentId
         val appMap = hashMapOf<String, Any>(
             "id" to app.id,
             "driveId" to app.driveId,
-            "studentId" to app.studentId,
+            "studentId" to ownerUid,
+            "backendStudentId" to app.studentId,
             "studentName" to (studentName ?: ""),
             "studentRegNo" to (studentRegNo ?: ""),
             "driveTitle" to (app.driveTitle ?: ""),
