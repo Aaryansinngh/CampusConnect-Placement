@@ -195,6 +195,20 @@ async def book_interview_slot(
             detail="Student application record not found."
         )
 
+    eligible_statuses = {
+        ApplicationStatus.APPLIED.value,
+        ApplicationStatus.UNDER_REVIEW.value,
+        ApplicationStatus.SHORTLISTED.value,
+        ApplicationStatus.ASSESSMENT.value,
+        ApplicationStatus.TECHNICAL_INTERVIEW.value,
+        ApplicationStatus.HR_INTERVIEW.value,
+    }
+    if application.status not in eligible_statuses:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Cannot book interview slot for application in '{application.status}' status."
+        )
+
     # 2. Concurrency-Safe Slot Selection with Lock
     # with_for_update() enforces row-level locking in PostgreSQL / supported dialects
     stmt_slot = select(InterviewSlot).where(

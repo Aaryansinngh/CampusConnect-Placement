@@ -16,8 +16,9 @@ INSECURE_SECRET_KEYS = {
 class Settings(BaseSettings):
     PROJECT_NAME: str = "CampusConnect"
     API_V1_STR: str = "/api"
-    ENVIRONMENT: str = "development"
+    ENVIRONMENT: str = "production"
     DEBUG: bool = False
+    ENABLE_DEMO_SEED: bool = False
 
     # Security & Tokens (must be provided via environment outside tests)
     SECRET_KEY: str = ""
@@ -52,8 +53,16 @@ class Settings(BaseSettings):
     # Firebase
     FIREBASE_CREDENTIALS_PATH: str = "./firebase-service-account.json"
 
-    # Rate Limiting
+    # Rate Limiting & Trusted Proxies
     AUTH_RATE_LIMIT_PER_MINUTE: int = 30
+    TRUSTED_PROXIES: Union[List[str], str] = []
+
+    @field_validator("TRUSTED_PROXIES", mode="before")
+    @classmethod
+    def assemble_trusted_proxies(cls, v: Union[str, List[str]]) -> List[str]:
+        if isinstance(v, str):
+            return [i.strip() for i in v.split(",") if i.strip()]
+        return v
 
     def validate_runtime_security(self) -> None:
         """Refuse to start outside tests if SECRET_KEY is missing, default, or weak."""

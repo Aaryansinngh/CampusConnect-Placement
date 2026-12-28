@@ -75,6 +75,12 @@ async def test_interview_rounds_and_slot_booking(client: AsyncClient, seeded_tes
     apps_list = my_apps.json()
     if apps_list:
         app_id = apps_list[0]["id"]
+        if apps_list[0]["status"] in ("REJECTED", "WITHDRAWN", "SELECTED"):
+            await client.put(
+                f"/api/applications/{app_id}/status",
+                json={"status": "SHORTLISTED"},
+                headers={"Authorization": f"Bearer {recruiter_token}"}
+            )
     else:
         app_resp = await client.post(
             "/api/applications/",

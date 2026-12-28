@@ -130,22 +130,32 @@ async def register_recruiter(
             detail="An account with this email address already exists."
         )
 
-    # Find or create company
+    # Find or create company (exact case-insensitive match, no wildcards)
     company_name = payload.company_name.strip()
-    stmt = select(Company).where(Company.name.ilike(company_name))
+    if "%" in company_name or "_" in company_name:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Company name cannot contain wildcard characters."
+        )
+    stmt = select(Company).where(func.lower(Company.name) == company_name.lower())
     res = await db.execute(stmt)
     company = res.scalar_one_or_none()
 
-    if not company:
-        company = Company(
-            id=str(uuid.uuid4()),
-            name=company_name,
-            website=payload.company_website,
-            industry=payload.industry,
-            verification_status=CompanyVerificationStatus.PENDING.value
+    if company:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="A company with this name already exists. Ask an administrator to invite you."
         )
-        db.add(company)
-        await db.flush()
+
+    company = Company(
+        id=str(uuid.uuid4()),
+        name=company_name,
+        website=payload.company_website,
+        industry=payload.industry,
+        verification_status=CompanyVerificationStatus.PENDING.value
+    )
+    db.add(company)
+    await db.flush()
 
     # Create recruiter user
     new_user = User(

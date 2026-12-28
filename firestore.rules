@@ -19,21 +19,25 @@ service cloud.firestore {
       return isAuthenticated() && getUserData().role == 'SUPER_ADMIN';
     }
 
-    function isTpoAdmin() {
-      return isAuthenticated() && (
-        getUserData().role == 'TPO_ADMIN' ||
-        getUserData().role == 'SUPER_ADMIN'
-      );
+    function isTpoForUniversity(univId) {
+      return isAuthenticated() &&
+             getUserData().role == 'TPO_ADMIN' &&
+             getUserData().get('universityId', '') != '' &&
+             univId != '' &&
+             getUserData().universityId == univId;
+    }
+
+    function isAdminForUniversity(univId) {
+      return isSuperAdmin() || isTpoForUniversity(univId);
     }
 
     function isRecruiter() {
       return isAuthenticated() && getUserData().role == 'RECRUITER';
     }
 
-    // 1. Users collection — users must never set or change their own role or verification status
-    // Preserves CampusConnect followedClubs and savedPosts subcollections for the user
+    // 1. Users collection — owner or same-university TPO / Super Admin only; no role self-escalation
     match /users/{userId} {
-      allow read: if isAuthenticated();
+      allow read: if isOwner(userId) || isAdminForUniversity(resource.data.get('universityId', ''));
       allow create: if isOwner(userId) &&
                     request.resource.data.get('role', 'STUDENT') == 'STUDENT' &&
                     request.resource.data.get('isVerified', false) == false;
@@ -53,58 +57,64 @@ service cloud.firestore {
       }
     }
 
-    // 2. Students collection — owner & TPO only; students cannot set/tamper academic or verification fields
+    // 2. Students collection — owner & same-university TPO / Super Admin only
     match /students/{studentId} {
-      allow read: if isOwner(studentId) || isTpoAdmin();
+      allow read: if isOwner(studentId) || isAdminForUniversity(resource.data.get('universityId', ''));
       allow create: if (
                       isOwner(studentId) &&
                       !('currentCgpa' in request.resource.data) &&
                       !('activeBacklogs' in request.resource.data) &&
                       request.resource.data.get('isVerified', false) == false
-                    ) || isTpoAdmin();
+                    ) || isAdminForUniversity(request.resource.data.get('universityId', ''));
       allow update: if (
                       isOwner(studentId) &&
                       request.resource.data.get('currentCgpa', null) == resource.data.get('currentCgpa', null) &&
                       request.resource.data.get('activeBacklogs', null) == resource.data.get('activeBacklogs', null) &&
                       request.resource.data.get('isVerified', false) == resource.data.get('isVerified', false)
-                    ) || isTpoAdmin();
-      allow delete: if isTpoAdmin();
+                    ) || (
+                      isAdminForUniversity(resource.data.get('universityId', '')) &&
+                      request.resource.data.get('universityId', '') == resource.data.get('universityId', '')
+                    );
+      allow delete: if isAdminForUniversity(resource.data.get('universityId', ''));
     }
 
-    // 3. Academic Records (Verified institutional data)
+    // 3. Academic Records (Verified institutional data, university-scoped for TPO)
     match /academic_records/{recordId} {
-      allow read: if isAuthenticated() && (request.auth.uid == recordId || isTpoAdmin());
-      allow write: if isTpoAdmin();
+      allow read: if isOwner(recordId) || isAdminForUniversity(resource.data.get('universityId', ''));
+      allow create: if isAdminForUniversity(request.resource.data.get('universityId', ''));
+      allow update, delete: if isAdminForUniversity(resource.data.get('universityId', ''));
     }
 
-    // 4. Recruiters collection
+    // 4. Recruiters collection — owner & Super Admin only (recruiters are not scoped to one university)
     match /recruiters/{recruiterId} {
-      allow read: if isOwner(recruiterId) || isTpoAdmin();
+      allow read: if isOwner(recruiterId) || isSuperAdmin();
       allow create: if isOwner(recruiterId) && request.resource.data.get('isApproved', false) == false;
       allow update: if (
                       isOwner(recruiterId) &&
                       request.resource.data.get('isApproved', false) == resource.data.get('isApproved', false)
-                    ) || isTpoAdmin();
-      allow delete: if isTpoAdmin();
+                    ) || isSuperAdmin();
+      allow delete: if isSuperAdmin();
     }
 
-    // 5. Placement Drives — recruiters can only mutate drives they own
+    // 5. Placement Drives — recruiters own their drives; TPO scoped to own university
     match /placement_drives/{driveId} {
       allow read: if isAuthenticated();
-      allow create: if (isRecruiter() && request.resource.data.createdBy == request.auth.uid) || isTpoAdmin();
+      allow create: if (isRecruiter() && request.resource.data.createdBy == request.auth.uid) ||
+                    isAdminForUniversity(request.resource.data.get('universityId', ''));
       allow update: if (
                       isRecruiter() &&
                       resource.data.createdBy == request.auth.uid &&
                       request.resource.data.createdBy == resource.data.createdBy
-                    ) || isTpoAdmin();
-      allow delete: if (isRecruiter() && resource.data.createdBy == request.auth.uid) || isTpoAdmin();
+                    ) || isAdminForUniversity(resource.data.get('universityId', ''));
+      allow delete: if (isRecruiter() && resource.data.createdBy == request.auth.uid) ||
+                    isAdminForUniversity(resource.data.get('universityId', ''));
     }
 
-    // 6. Applications collection — strict student/drive-owner/TPO scoping
+    // 6. Applications collection — student, drive owner, same-university TPO, or Super Admin
     match /applications/{applicationId} {
       allow read: if isAuthenticated() && (
         resource.data.studentId == request.auth.uid ||
-        isTpoAdmin() ||
+        isAdminForUniversity(resource.data.get('universityId', '')) ||
         (isRecruiter() && resource.data.driveOwnerId == request.auth.uid)
       );
       allow create: if isAuthenticated() &&
@@ -121,56 +131,72 @@ service cloud.firestore {
                       resource.data.driveOwnerId == request.auth.uid &&
                       request.resource.data.studentId == resource.data.studentId &&
                       request.resource.data.driveId == resource.data.driveId
-                    ) || isTpoAdmin();
-      allow delete: if isTpoAdmin();
+                    ) || isAdminForUniversity(resource.data.get('universityId', ''));
+      allow delete: if isAdminForUniversity(resource.data.get('universityId', ''));
     }
 
-    // 7. Resumes metadata — owner & TPO only; prevent cross-user overwrite/delete
+    // 7. Resumes metadata — owner & same-university TPO / Super Admin only
     match /resumes/{resumeId} {
-      allow read: if isAuthenticated() && (resource.data.studentId == request.auth.uid || isTpoAdmin());
+      allow read: if isAuthenticated() && (
+        resource.data.studentId == request.auth.uid ||
+        isAdminForUniversity(resource.data.get('universityId', ''))
+      );
       allow create: if isAuthenticated() && request.resource.data.studentId == request.auth.uid;
       allow update: if isAuthenticated() &&
                     resource.data.studentId == request.auth.uid &&
                     request.resource.data.studentId == resource.data.studentId;
-      allow delete: if isAuthenticated() && (resource.data.studentId == request.auth.uid || isTpoAdmin());
+      allow delete: if isAuthenticated() && (
+        resource.data.studentId == request.auth.uid ||
+        isAdminForUniversity(resource.data.get('universityId', ''))
+      );
     }
 
-    // 8. Notifications — only admins create; users manage only their own
+    // 8. Notifications — university-scoped TPO / Super Admin create; owner cannot change userId on update
     match /notifications/{notificationId} {
       allow read: if isAuthenticated() && resource.data.userId == request.auth.uid;
-      allow create: if isTpoAdmin();
-      allow update: if isAuthenticated() && resource.data.userId == request.auth.uid;
-      allow delete: if isTpoAdmin() || (isAuthenticated() && resource.data.userId == request.auth.uid);
+      allow create: if isAdminForUniversity(request.resource.data.get('universityId', ''));
+      allow update: if isAuthenticated() &&
+                    resource.data.userId == request.auth.uid &&
+                    request.resource.data.userId == resource.data.userId;
+      allow delete: if isAdminForUniversity(resource.data.get('universityId', '')) ||
+                    (isAuthenticated() && resource.data.userId == request.auth.uid);
     }
 
-    // 9. Approvals & Administrative decisions
+    // 9. Approvals & Administrative decisions — university-scoped for TPO
     match /approvals/{approvalId} {
       allow read: if isAuthenticated();
-      allow write: if isTpoAdmin();
+      allow create: if isAdminForUniversity(request.resource.data.get('universityId', ''));
+      allow update, delete: if isAdminForUniversity(resource.data.get('universityId', ''));
     }
 
     // --- Original CampusConnect App Collections (shared project campusconnect-b895f) ---
 
-    // 10. Campus feed and post likes
+    // 10. Campus feed and post likes — owner cannot change authorId on update
     match /posts/{postId} {
       allow read: if isAuthenticated();
       allow create: if isAuthenticated()
                     && request.resource.data.authorId == request.auth.uid;
-      allow update, delete: if isAuthenticated()
-                            && resource.data.authorId == request.auth.uid;
+      allow update: if isAuthenticated()
+                    && resource.data.authorId == request.auth.uid
+                    && request.resource.data.authorId == resource.data.authorId;
+      allow delete: if isAuthenticated()
+                    && resource.data.authorId == request.auth.uid;
 
       match /likes/{userId} {
         allow read, write: if isOwner(userId);
       }
     }
 
-    // 11. Comments
+    // 11. Comments — owner cannot change authorId on update
     match /comments/{commentId} {
       allow read: if isAuthenticated();
       allow create: if isAuthenticated()
                     && request.resource.data.authorId == request.auth.uid;
-      allow update, delete: if isAuthenticated()
-                            && resource.data.authorId == request.auth.uid;
+      allow update: if isAuthenticated()
+                    && resource.data.authorId == request.auth.uid
+                    && request.resource.data.authorId == resource.data.authorId;
+      allow delete: if isAuthenticated()
+                    && resource.data.authorId == request.auth.uid;
     }
 
     // 12. Clubs: read-only

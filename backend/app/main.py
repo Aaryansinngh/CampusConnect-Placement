@@ -27,8 +27,8 @@ async def lifespan(app: FastAPI):
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.create_all)
 
-    # Auto-seed demo accounts ONLY in development/test environments
-    if settings.ENVIRONMENT.strip().lower() in ("development", "test"):
+    # Auto-seed demo accounts ONLY in development/test when explicitly opted in
+    if settings.ENVIRONMENT.strip().lower() in ("development", "test") and settings.ENABLE_DEMO_SEED:
         try:
             from scripts.seed_data import seed_database
             from sqlalchemy import select, func
