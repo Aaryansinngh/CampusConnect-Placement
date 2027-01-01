@@ -39,6 +39,16 @@ interface ApiService {
         @Body request: RefreshTokenRequest? = null
     ): Response<Map<String, String>>
 
+    @POST("auth/forgot-password")
+    suspend fun forgotPassword(
+        @Body request: ForgotPasswordRequest
+    ): Response<MessageResponse>
+
+    @POST("auth/reset-password")
+    suspend fun resetPassword(
+        @Body request: ResetPasswordRequest
+    ): Response<MessageResponse>
+
     // --- Student Profile ---
     @GET("students/profile")
     suspend fun getStudentProfile(): Response<StudentProfile>

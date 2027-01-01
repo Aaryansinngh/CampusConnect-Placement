@@ -5,8 +5,10 @@ import com.campusconnect.app.BuildConfig
 import com.campusconnect.app.utils.SafeLog
 import com.campusconnect.app.data.firebase.FirebaseManager
 import com.campusconnect.app.data.model.DepartmentModel
+import com.campusconnect.app.data.model.ForgotPasswordRequest
 import com.campusconnect.app.data.model.LoginRequest
 import com.campusconnect.app.data.model.RefreshTokenRequest
+import com.campusconnect.app.data.model.ResetPasswordRequest
 import com.campusconnect.app.data.model.StudentProfile
 import com.campusconnect.app.data.model.StudentRegisterRequest
 import com.campusconnect.app.data.model.UniversityModel
@@ -35,6 +37,8 @@ interface AuthRepository {
     suspend fun getCurrentUser(): User?
     suspend fun getStudentProfile(): StudentProfile?
     suspend fun logout()
+    suspend fun forgotPassword(email: String): Resource<String>
+    suspend fun resetPassword(token: String, newPassword: String): Resource<String>
     suspend fun switchDemoRole(role: String): Resource<User>
 }
 
@@ -307,6 +311,63 @@ class AuthRepositoryImpl internal constructor(
             SafeLog.d(TAG, "logout: Firebase signOut skipped (${e.message})")
         }
         sessionManager.logout()
+    }
+
+    override suspend fun forgotPassword(email: String): Resource<String> = withContext(Dispatchers.IO) {
+        val trimmedEmail = email.trim()
+        if (trimmedEmail.isBlank()) {
+            return@withContext Resource.Error("Email address is required.")
+        }
+        try {
+            val response = apiService.forgotPassword(ForgotPasswordRequest(trimmedEmail))
+            if (response.isSuccessful) {
+                val msg = response.body()?.message
+                    ?: "If an account with that email exists, a password reset link has been sent."
+                Resource.Success(msg)
+            } else {
+                Resource.Error(
+                    mapHttpError(
+                        code = response.code(),
+                        errorBody = response.errorBody()?.string(),
+                        fallback = "Unable to send reset link (HTTP ${response.code()})."
+                    )
+                )
+            }
+        } catch (e: IOException) {
+            Resource.Error("Cannot reach server. Please check your connection.")
+        } catch (e: Exception) {
+            Resource.Error("Unexpected error: ${e.message ?: "unknown"}")
+        }
+    }
+
+    override suspend fun resetPassword(token: String, newPassword: String): Resource<String> = withContext(Dispatchers.IO) {
+        val trimmedToken = token.trim()
+        if (trimmedToken.length < 16) {
+            return@withContext Resource.Error("Please enter a valid reset token.")
+        }
+        if (newPassword.length < 8) {
+            return@withContext Resource.Error("New password must be at least 8 characters.")
+        }
+        try {
+            val response = apiService.resetPassword(ResetPasswordRequest(trimmedToken, newPassword))
+            if (response.isSuccessful) {
+                val msg = response.body()?.message
+                    ?: "Password has been reset successfully. Please sign in with your new password."
+                Resource.Success(msg)
+            } else {
+                Resource.Error(
+                    mapHttpError(
+                        code = response.code(),
+                        errorBody = response.errorBody()?.string(),
+                        fallback = "Unable to reset password (HTTP ${response.code()})."
+                    )
+                )
+            }
+        } catch (e: IOException) {
+            Resource.Error("Cannot reach server. Please check your connection.")
+        } catch (e: Exception) {
+            Resource.Error("Unexpected error: ${e.message ?: "unknown"}")
+        }
     }
 
     override suspend fun switchDemoRole(role: String): Resource<User> {

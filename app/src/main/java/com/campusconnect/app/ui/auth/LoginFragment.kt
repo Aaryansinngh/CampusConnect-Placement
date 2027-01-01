@@ -80,11 +80,10 @@ class LoginFragment : Fragment() {
 
         binding.tvForgotPassword.setOnClickListener {
             val email = binding.etEmail.text.toString().trim()
-            if (email.isNotBlank()) {
-                Snackbar.make(binding.root, "Password reset instructions sent to $email", Snackbar.LENGTH_LONG).show()
-            } else {
-                binding.tilEmail.error = "Enter your email to reset password"
+            val args = Bundle().apply {
+                if (email.isNotBlank()) putString("email", email)
             }
+            findNavController().navigate(R.id.action_login_to_forgotPassword, args)
         }
 
         if (!BuildConfig.DEBUG) {

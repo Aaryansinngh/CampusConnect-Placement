@@ -1,16 +1,27 @@
-import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useState, useEffect } from 'react';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { getPortalRoleError } from '../../utils/portalRole';
 import { ShieldCheck, Lock, Mail, ArrowRight, AlertCircle, CheckCircle2 } from 'lucide-react';
 
 export const AdminLoginPage: React.FC = () => {
   const navigate = useNavigate();
-  const { login } = useAuth();
+  const location = useLocation();
+  const { login, logout } = useAuth();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(
+    (location.state as { roleError?: string } | null)?.roleError ?? null
+  );
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    const stateError = (location.state as { roleError?: string } | null)?.roleError;
+    if (stateError) {
+      setError(stateError);
+    }
+  }, [location.state]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -18,7 +29,13 @@ export const AdminLoginPage: React.FC = () => {
     setLoading(true);
 
     try {
-      await login(email, password);
+      const loggedInUser = await login(email, password);
+      const roleError = getPortalRoleError('admin', loggedInUser.role);
+      if (roleError) {
+        await logout();
+        setError(roleError);
+        return;
+      }
       navigate('/admin/dashboard');
     } catch (err: any) {
       setError(err.response?.data?.detail || 'Authentication failed. Please verify administrative credentials.');
@@ -69,9 +86,17 @@ export const AdminLoginPage: React.FC = () => {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold uppercase tracking-wider text-slate-700 mb-1.5">
-                Password
-              </label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-700">
+                  Password
+                </label>
+                <Link
+                  to="/forgot-password?portal=admin"
+                  className="text-xs font-semibold text-amber-600 hover:text-amber-700"
+                >
+                  Forgot password?
+                </Link>
+              </div>
               <div className="relative">
                 <Lock className="h-5 w-5 text-slate-400 absolute left-3.5 top-3" />
                 <input
