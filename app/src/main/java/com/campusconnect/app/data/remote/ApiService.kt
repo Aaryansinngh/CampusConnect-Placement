@@ -49,6 +49,16 @@ interface ApiService {
         @Body request: ResetPasswordRequest
     ): Response<MessageResponse>
 
+    @POST("auth/resend-verification")
+    suspend fun resendVerification(
+        @Body request: ResendVerificationRequest
+    ): Response<MessageResponse>
+
+    @POST("auth/verify-email")
+    suspend fun verifyEmail(
+        @Body request: VerifyEmailRequest
+    ): Response<MessageResponse>
+
     // --- Student Profile ---
     @GET("students/profile")
     suspend fun getStudentProfile(): Response<StudentProfile>

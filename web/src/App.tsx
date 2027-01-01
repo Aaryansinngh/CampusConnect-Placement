@@ -8,6 +8,7 @@ import { AdminLayout } from './components/layout/AdminLayout';
 // Auth Pages
 import { ForgotPasswordPage } from './pages/auth/ForgotPasswordPage';
 import { ResetPasswordPage } from './pages/auth/ResetPasswordPage';
+import { VerifyEmailPage } from './pages/auth/VerifyEmailPage';
 
 // Recruiter Pages
 import { LoginPage as RecruiterLoginPage } from './pages/recruiter/LoginPage';
@@ -88,9 +89,10 @@ export const App: React.FC = () => {
   return (
     <BrowserRouter>
       <Routes>
-        {/* Shared Auth Recovery Routes */}
+        {/* Shared Auth Recovery & Verification Routes */}
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
         <Route path="/reset-password" element={<ResetPasswordPage />} />
+        <Route path="/verify-email" element={<VerifyEmailPage />} />
 
         {/* Recruiter Portal Routes */}
         <Route path="/recruiter/login" element={<RecruiterLoginPage />} />

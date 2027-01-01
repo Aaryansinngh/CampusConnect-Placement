@@ -263,7 +263,7 @@ class SignupFragment : Fragment() {
             }
         }
 
-        authViewModel.authState.observe(viewLifecycleOwner) { result ->
+        authViewModel.signupState.observe(viewLifecycleOwner) { result ->
             when (result) {
                 is Resource.Loading -> {
                     binding.tvError.visibility = View.GONE
@@ -273,8 +273,13 @@ class SignupFragment : Fragment() {
                 is Resource.Success -> {
                     binding.btnSignup.isEnabled = true
                     binding.btnSignup.text = getString(R.string.create_account)
-                    Snackbar.make(binding.root, "Account registered and signed in!", Snackbar.LENGTH_SHORT).show()
-                    findNavController().navigate(R.id.action_signup_to_home)
+                    val email = result.data?.email ?: binding.etEmail.text.toString().trim()
+                    Snackbar.make(
+                        binding.root,
+                        "Account created! Check $email to verify your email before signing in.",
+                        Snackbar.LENGTH_LONG
+                    ).show()
+                    findNavController().navigateUp()
                 }
                 is Resource.Error -> {
                     binding.btnSignup.isEnabled = true

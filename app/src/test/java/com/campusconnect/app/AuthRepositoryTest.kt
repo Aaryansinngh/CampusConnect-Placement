@@ -147,11 +147,8 @@ class AuthRepositoryTest {
     }
 
     @Test
-    fun signupSuccess_registersStudent_thenAutoLoginsAndPersistsJwt() = runBlocking {
-        val regJwt = "jwt.after.registration"
-        val regRefresh = "refresh.after.registration"
-
-        // 1. POST /api/auth/register/student -> 201 Created (no JWT returned)
+    fun signupSuccess_registersStudent_andDoesNotAutoLogin() = runBlocking {
+        // 1. POST /api/auth/register/student -> 201 Created (is_verified=false)
         server.enqueue(
             MockResponse()
                 .setResponseCode(201)
@@ -164,41 +161,6 @@ class AuthRepositoryTest {
                       "university_id": "univ-ait",
                       "is_active": true,
                       "is_verified": false
-                    }
-                    """.trimIndent()
-                )
-        )
-        // 2. Automatic POST /api/auth/login -> 200 OK
-        server.enqueue(
-            MockResponse()
-                .setResponseCode(200)
-                .setBody("""{"access_token":"$regJwt","refresh_token":"$regRefresh","token_type":"bearer","expires_in":3600}""")
-        )
-        // 3. Automatic GET /api/auth/me -> 200 OK
-        server.enqueue(
-            MockResponse()
-                .setResponseCode(200)
-                .setBody(
-                    """
-                    {
-                      "id": "user-new-1",
-                      "email": "new.student@apex.edu",
-                      "role": "STUDENT",
-                      "university_id": "univ-ait",
-                      "is_active": true,
-                      "is_verified": false,
-                      "student": {
-                        "id": "stu-new-1",
-                        "full_name": "New Student",
-                        "registration_number": "2026-CS-999",
-                        "department_id": "dept-cse",
-                        "degree": "B.Tech",
-                        "graduation_year": 2026,
-                        "current_cgpa": 8.7,
-                        "active_backlogs": 0,
-                        "skills": [],
-                        "is_verified": false
-                      }
                     }
                     """.trimIndent()
                 )
@@ -217,25 +179,50 @@ class AuthRepositoryTest {
 
         val result = authRepository.signup(req)
 
-        assertTrue("Expected Resource.Success after register+login", result is Resource.Success)
+        assertTrue("Expected Resource.Success after registration", result is Resource.Success)
         assertEquals("STUDENT", result.data?.role)
         assertEquals("2026-CS-999", result.data?.studentId)
-        assertEquals(regJwt, sessionManager.getAccessToken())
-        assertEquals(regRefresh, sessionManager.getRefreshToken())
-        assertEquals(8.7, authRepository.getStudentProfile()?.currentCgpa ?: 0.0, 0.001)
+        assertNull(sessionManager.getAccessToken())
+        assertNull(sessionManager.getRefreshToken())
 
         val regHttpReq = server.takeRequest()
         assertEquals("/api/auth/register/student", regHttpReq.path)
         val regBody = regHttpReq.body.readUtf8()
         assertTrue(regBody.contains("\"university_code\":\"AIT\""))
         assertTrue(regBody.contains("\"department_code\":\"CSE\""))
+    }
 
-        val loginHttpReq = server.takeRequest()
-        assertEquals("/api/auth/login", loginHttpReq.path)
+    @Test
+    fun loginUnverifiedUser_returns403_resendAndVerifyEmailSucceed() = runBlocking {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(403)
+                .setBody("""{"detail":"Email address is not verified. Please check your inbox and verify your email before signing in."}""")
+        )
 
-        val meHttpReq = server.takeRequest()
-        assertEquals("/api/auth/me", meHttpReq.path)
-        assertEquals("Bearer $regJwt", meHttpReq.getHeader("Authorization"))
+        val loginRes = authRepository.login("unverified@apex.edu", "Password123!")
+        assertTrue(loginRes is Resource.Error)
+        assertTrue((loginRes as Resource.Error).message!!.contains("not verified"))
+
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"message":"If an unverified account with that email exists, a verification email has been sent."}""")
+        )
+        val resendRes = authRepository.resendVerification("unverified@apex.edu")
+        assertTrue(resendRes is Resource.Success)
+
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"message":"Email verified successfully. You may now sign in."}""")
+        )
+        val verifyRes = authRepository.verifyEmail("valid-verify-token-1234567890")
+        assertTrue(verifyRes is Resource.Success)
+
+        assertEquals("/api/auth/login", server.takeRequest().path)
+        assertEquals("/api/auth/resend-verification", server.takeRequest().path)
+        assertEquals("/api/auth/verify-email", server.takeRequest().path)
     }
 
     @Test

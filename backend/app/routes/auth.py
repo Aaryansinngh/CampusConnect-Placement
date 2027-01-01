@@ -15,7 +15,10 @@ from app.core.security import (
 )
 from app.core.rate_limit import enforce_auth_rate_limit
 from app.core.dependencies import get_current_active_user, require_roles, oauth2_scheme
-from app.services.firebase_sync_service import sync_user_university_to_firestore
+from app.services.firebase_sync_service import (
+    sync_user_university_to_firestore,
+    mark_firebase_email_verified_if_uid_matches,
+)
 from app.models.user import User, UserRole
 from app.models.university import University
 from app.models.department import Department
@@ -23,12 +26,14 @@ from app.models.student import Student
 from app.models.company import Company, CompanyVerificationStatus
 from app.models.recruiter import Recruiter
 from app.models.password_reset_token import PasswordResetToken
+from app.models.email_verification_token import EmailVerificationToken
 from app.schemas.auth import (
     TokenResponse, RefreshTokenRequest, LoginRequest,
     StudentRegisterRequest, RecruiterRegisterRequest, TPOCreateRequest, UserResponse,
-    ForgotPasswordRequest, ResetPasswordRequest, MessageResponse
+    ForgotPasswordRequest, ResetPasswordRequest, MessageResponse,
+    ResendVerificationRequest, VerifyEmailRequest,
 )
-from app.services.email_service import send_password_reset_email
+from app.services.email_service import send_password_reset_email, send_email_verification_email
 from app.services.firebase_auth_sync import sync_firebase_password
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
@@ -127,7 +132,9 @@ async def register_student(
         password=payload.password,
         student_id=new_student.id,
         full_name=new_student.full_name,
+        email_verified=False,
     )
+    await _issue_and_send_verification_email(db, new_user)
 
     return new_user
 
@@ -201,6 +208,17 @@ async def register_recruiter(
     await db.commit()
     await db.refresh(new_user)
 
+    sync_user_university_to_firestore(
+        user_id=new_user.id,
+        email=new_user.email,
+        role=new_user.role,
+        university_id=None,
+        password=payload.password,
+        full_name=new_recruiter.full_name,
+        email_verified=False,
+    )
+    await _issue_and_send_verification_email(db, new_user)
+
     return new_user
 
 
@@ -245,6 +263,7 @@ async def create_tpo_account(
         role=tpo_user.role,
         university_id=payload.university_id,
         password=payload.password,
+        email_verified=True,
     )
 
     return tpo_user
@@ -267,6 +286,12 @@ async def login(payload: LoginRequest, request: Request, db: AsyncSession = Depe
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="This account has been deactivated. Please contact your administrator."
+        )
+
+    if not user.is_verified:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Email address is not verified. Please check your inbox and verify your email before signing in."
         )
 
     token_data = {
@@ -449,6 +474,101 @@ async def reset_password(
     return MessageResponse(
         message="Password has been reset successfully. Please sign in with your new password."
     )
+
+
+async def _issue_and_send_verification_email(db: AsyncSession, user: User) -> None:
+    """Invalidate prior unused verification tokens, create a new hashed token, and send email."""
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    await db.execute(
+        update(EmailVerificationToken)
+        .where(
+            EmailVerificationToken.user_id == user.id,
+            EmailVerificationToken.used_at.is_(None),
+        )
+        .values(used_at=now)
+    )
+    raw_token = secrets.token_urlsafe(32)
+    expires_at = now + timedelta(minutes=settings.EMAIL_VERIFICATION_TOKEN_EXPIRE_MINUTES)
+    db.add(
+        EmailVerificationToken(
+            id=str(uuid.uuid4()),
+            user_id=user.id,
+            token_hash=_hash_reset_token(raw_token),
+            expires_at=expires_at,
+        )
+    )
+    await db.commit()
+
+    verification_url = f"{settings.FRONTEND_BASE_URL.rstrip('/')}/verify-email?token={raw_token}"
+    await send_email_verification_email(user.email, raw_token, verification_url)
+
+
+@router.post("/resend-verification", response_model=MessageResponse, status_code=status.HTTP_200_OK)
+async def resend_verification_email(
+    payload: ResendVerificationRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    enforce_auth_rate_limit(request, "resend_verification")
+    generic_response = MessageResponse(
+        message="If an unverified account with that email exists, a verification email has been sent."
+    )
+    normalized_email = payload.email.lower().strip()
+    user = (
+        await db.execute(select(User).where(func.lower(User.email) == normalized_email))
+    ).scalar_one_or_none()
+    if not user or not user.is_active or user.is_verified:
+        return generic_response
+
+    await _issue_and_send_verification_email(db, user)
+    return generic_response
+
+
+@router.post("/verify-email", response_model=MessageResponse, status_code=status.HTTP_200_OK)
+async def verify_email(
+    payload: VerifyEmailRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    enforce_auth_rate_limit(request, "verify_email")
+    token_hash = _hash_reset_token(payload.token.strip())
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+
+    stmt = select(EmailVerificationToken).where(EmailVerificationToken.token_hash == token_hash)
+    record = (await db.execute(stmt)).scalar_one_or_none()
+    if not record or record.used_at is not None or record.expires_at <= now:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired email verification token.",
+        )
+
+    user = (await db.execute(select(User).where(User.id == record.user_id))).scalar_one_or_none()
+    if not user or not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired email verification token.",
+        )
+
+    consume_res = await db.execute(
+        update(EmailVerificationToken)
+        .where(
+            EmailVerificationToken.id == record.id,
+            EmailVerificationToken.used_at.is_(None),
+        )
+        .values(used_at=now)
+    )
+    if consume_res.rowcount != 1:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired email verification token.",
+        )
+
+    user.is_verified = True
+    await db.commit()
+
+    mark_firebase_email_verified_if_uid_matches(str(user.id), user.email)
+    return MessageResponse(message="Email verified successfully. You may now sign in.")
 
 
 @router.get("/me")

@@ -76,6 +76,7 @@ def sync_user_university_to_firestore(
     password: Optional[str] = None,
     student_id: Optional[str] = None,
     full_name: Optional[str] = None,
+    email_verified: bool = False,
 ) -> bool:
     """
     Provision the Firebase Auth user with uid = backend user_id and sync authoritative
@@ -105,7 +106,7 @@ def sync_user_university_to_firestore(
             create_kwargs = {
                 "uid": target_uid,
                 "email": normalized_email,
-                "email_verified": True,
+                "email_verified": bool(email_verified),
             }
             if password:
                 create_kwargs["password"] = password
@@ -127,6 +128,7 @@ def sync_user_university_to_firestore(
             "backendUserId": target_uid,
             "email": normalized_email,
             "role": role,
+            "isVerified": bool(email_verified),
         }
         if university_id:
             user_payload["universityId"] = str(university_id)
@@ -147,4 +149,47 @@ def sync_user_university_to_firestore(
         return True
     except Exception as exc:
         logger.warning("Failed server-side Firebase sync for %s: %s", normalized_email, exc)
+        return False
+
+
+def mark_firebase_email_verified_if_uid_matches(user_id: str, email: str) -> bool:
+    """
+    After backend email verification succeeds, set email_verified=True on the
+    Firebase Auth user ONLY if its uid equals the backend user_id.
+    """
+    if not ensure_firebase_app():
+        return False
+
+    target_uid = str(user_id)
+    normalized_email = email.lower().strip()
+    try:
+        from firebase_admin import auth as fb_auth
+
+        try:
+            fb_user = fb_auth.get_user_by_email(normalized_email)
+        except fb_auth.UserNotFoundError:
+            return False
+
+        if fb_user.uid != target_uid:
+            logger.warning(
+                "Skipping Firebase email_verified update for %s: Firebase uid=%s != backend user_id=%s.",
+                normalized_email,
+                fb_user.uid,
+                target_uid,
+            )
+            return False
+
+        if not getattr(fb_user, "email_verified", False):
+            fb_auth.update_user(fb_user.uid, email_verified=True)
+
+        if os.environ.get("FIRESTORE_EMULATOR_HOST", "").strip() or (
+            (settings.FIREBASE_CREDENTIALS_PATH or "").strip() and os.path.exists(settings.FIREBASE_CREDENTIALS_PATH)
+        ):
+            db = get_firestore_client()
+            if db is not None:
+                db.collection("users").document(target_uid).set({"isVerified": True}, merge=True)
+
+        return True
+    except Exception as exc:
+        logger.warning("Failed to update Firebase email_verified for %s: %s", normalized_email, exc)
         return False

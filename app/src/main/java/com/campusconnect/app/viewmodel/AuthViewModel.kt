@@ -34,6 +34,12 @@ class AuthViewModel(private val authRepository: AuthRepository) : ViewModel() {
     private val _resetPasswordState = MutableLiveData<Resource<String>>()
     val resetPasswordState: LiveData<Resource<String>> = _resetPasswordState
 
+    private val _signupState = MutableLiveData<Resource<User>>()
+    val signupState: LiveData<Resource<User>> = _signupState
+
+    private val _resendVerificationState = MutableLiveData<Resource<String>>()
+    val resendVerificationState: LiveData<Resource<String>> = _resendVerificationState
+
     private var isCheckingSession = false
 
     init {
@@ -66,13 +72,9 @@ class AuthViewModel(private val authRepository: AuthRepository) : ViewModel() {
     }
 
     fun signup(request: StudentRegisterRequest) {
-        _authState.value = Resource.Loading()
+        _signupState.value = Resource.Loading()
         viewModelScope.launch {
-            val result = authRepository.signup(request)
-            _authState.value = result
-            if (result is Resource.Success) {
-                _currentUser.value = result.data
-            }
+            _signupState.value = authRepository.signup(request)
         }
     }
 
@@ -109,6 +111,13 @@ class AuthViewModel(private val authRepository: AuthRepository) : ViewModel() {
         _resetPasswordState.value = Resource.Loading()
         viewModelScope.launch {
             _resetPasswordState.value = authRepository.resetPassword(token, newPassword)
+        }
+    }
+
+    fun resendVerification(email: String) {
+        _resendVerificationState.value = Resource.Loading()
+        viewModelScope.launch {
+            _resendVerificationState.value = authRepository.resendVerification(email)
         }
     }
 

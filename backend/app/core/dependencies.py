@@ -34,7 +34,7 @@ async def get_optional_current_user(
     stmt = select(User).where(User.id == user_id)
     result = await db.execute(stmt)
     user = result.scalar_one_or_none()
-    if user is None or not user.is_active:
+    if user is None or not user.is_active or not user.is_verified:
         return None
     if payload.get("ver", 1) != user.token_version:
         return None
@@ -79,6 +79,11 @@ async def get_current_active_user(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="User account is inactive or disabled."
+        )
+    if not current_user.is_verified:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Email address is not verified. Please check your inbox and verify your email before signing in."
         )
     return current_user
 
