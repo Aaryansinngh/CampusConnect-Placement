@@ -3,7 +3,7 @@ from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from app.core.config import settings
-from app.core.database import engine, Base
+from app.core.database import engine
 import app.models  # Ensure all SQLAlchemy models are registered
 from app.routes import (
     auth_router,
@@ -22,10 +22,6 @@ from app.routes import (
 async def lifespan(app: FastAPI):
     # Enforce secret key hygiene before serving any traffic
     settings.validate_runtime_security()
-
-    # Initialize tables on startup for local environments
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
 
     # Auto-seed demo accounts ONLY in development/test when explicitly opted in
     if settings.ENVIRONMENT.strip().lower() in ("development", "test") and settings.ENABLE_DEMO_SEED:

@@ -1,6 +1,7 @@
-import React from 'react';
+import React, { useEffect } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
+import { getPortalRoleError, WebPortal } from './utils/portalRole';
 import { RecruiterLayout } from './components/layout/RecruiterLayout';
 import { AdminLayout } from './components/layout/AdminLayout';
 
@@ -24,6 +25,21 @@ import { AdminCompaniesPage } from './pages/admin/AdminCompaniesPage';
 import { AdminStudentsPage } from './pages/admin/AdminStudentsPage';
 import { AdminAnnouncementsPage } from './pages/admin/AdminAnnouncementsPage';
 
+const WrongRoleRedirect: React.FC<{
+  portal: WebPortal;
+  role: string | null;
+  to: string;
+}> = ({ portal, role, to }) => {
+  const { logout } = useAuth();
+  const roleError = getPortalRoleError(portal, role);
+
+  useEffect(() => {
+    void logout();
+  }, [logout]);
+
+  return <Navigate to={to} replace state={{ roleError }} />;
+};
+
 const ProtectedRecruiterRoute: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { isAuthenticated, isLoading, role } = useAuth();
 
@@ -35,8 +51,12 @@ const ProtectedRecruiterRoute: React.FC<{ children: React.ReactNode }> = ({ chil
     );
   }
 
-  if (!isAuthenticated || role !== 'RECRUITER') {
+  if (!isAuthenticated) {
     return <Navigate to="/recruiter/login" replace />;
+  }
+
+  if (role !== 'RECRUITER') {
+    return <WrongRoleRedirect portal="recruiter" role={role} to="/recruiter/login" />;
   }
 
   return <>{children}</>;
@@ -53,8 +73,12 @@ const ProtectedAdminRoute: React.FC<{ children: React.ReactNode }> = ({ children
     );
   }
 
-  if (!isAuthenticated || (role !== 'TPO_ADMIN' && role !== 'SUPER_ADMIN')) {
+  if (!isAuthenticated) {
     return <Navigate to="/admin/login" replace />;
+  }
+
+  if (role !== 'TPO_ADMIN' && role !== 'SUPER_ADMIN') {
+    return <WrongRoleRedirect portal="admin" role={role} to="/admin/login" />;
   }
 
   return <>{children}</>;

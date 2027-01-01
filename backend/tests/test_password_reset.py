@@ -273,3 +273,54 @@ async def test_firebase_password_sync_updates_and_revokes_tokens(monkeypatch):
     assert synced is True
     update_mock.assert_called_once_with("fb-uid-123", password="NewFirebasePass!1")
     revoke_mock.assert_called_once_with("fb-uid-123")
+
+
+def test_frontend_base_url_defaults_to_port_3000():
+    from app.core.config import Settings
+
+    fresh = Settings(_env_file=None)
+    assert fresh.FRONTEND_BASE_URL == "http://localhost:3000"
+
+
+def test_alembic_upgrade_head_on_fresh_empty_database(tmp_path):
+    import os
+    import sqlite3
+    import subprocess
+    import sys
+
+    db_path = tmp_path / "fresh_alembic.db"
+    backend_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    env = os.environ.copy()
+    env["ENVIRONMENT"] = "development"
+    env["SECRET_KEY"] = "test-only-jwt-secret-key-with-at-least-32-bytes"
+    env["DATABASE_URL"] = f"sqlite+aiosqlite:///{db_path.as_posix()}"
+    env["DATABASE_URL_SYNC"] = f"sqlite:///{db_path.as_posix()}"
+
+    res = subprocess.run(
+        [sys.executable, "-m", "alembic", "upgrade", "head"],
+        cwd=backend_dir,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert res.returncode == 0, res.stderr
+
+    conn = sqlite3.connect(db_path)
+    try:
+        tables = {
+            row[0]
+            for row in conn.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            ).fetchall()
+        }
+        assert "alembic_version" in tables
+        assert "users" in tables
+        assert "companies" in tables
+        assert "password_reset_tokens" in tables
+        user_cols = {
+            row[1] for row in conn.execute("PRAGMA table_info(users)").fetchall()
+        }
+        assert "token_version" in user_cols
+    finally:
+        conn.close()
+

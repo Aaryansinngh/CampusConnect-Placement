@@ -73,7 +73,14 @@ pip install -r requirements.txt
 ```
 
 ### 3. Run Database Migrations
+For a **new database**, initialize the schema with Alembic before starting the server or seeding:
 ```bash
+python -m alembic upgrade head
+```
+
+For an **existing database** whose initial tables were created before Alembic tracking (`alembic_version` table missing or empty), stamp the initial baseline revision first and then upgrade:
+```bash
+python -m alembic stamp 831dffdb8c7e
 python -m alembic upgrade head
 ```
 

@@ -62,7 +62,7 @@ class Settings(BaseSettings):
     SMTP_FROM_NAME: str = "CampusConnect"
     SMTP_USE_TLS: bool = True
     SMTP_USE_SSL: bool = False
-    FRONTEND_BASE_URL: str = "http://localhost:5173"
+    FRONTEND_BASE_URL: str = "http://localhost:3000"
     PASSWORD_RESET_TOKEN_EXPIRE_MINUTES: int = 30
 
     # Rate Limiting & Trusted Proxies

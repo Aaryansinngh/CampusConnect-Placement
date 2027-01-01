@@ -136,13 +136,13 @@ This document tracks progress, status, deliverables, and test scenarios across a
 ## 🚀 Execution & Demo Credentials
 
 ### Recruiter Web Portal:
-- **URL**: `http://localhost:3000/recruiter/login` (or `http://localhost:5173/recruiter/login`)
+- **URL**: `http://localhost:3000/recruiter/login`
 - **Amazon Recruiter**: `amazon.recruiter@amazon.com` (or alias `recruiter@amazon.com`) / `Recruiter123!`
 - **Google Recruiter**: `google.recruiter@google.com` (or alias `recruiter@google.com`) / `Recruiter123!`
 - **Microsoft Recruiter**: `microsoft.recruiter@microsoft.com` (or alias `recruiter@microsoft.com`) / `Recruiter123!`
 
 ### TPO Admin & Super Admin Portal:
-- **URL**: `http://localhost:3000/admin/login` (or `http://localhost:5173/admin/login`)
+- **URL**: `http://localhost:3000/admin/login`
 - **TPO Admin**: `tpo@apex.edu` / `TpoPassword123!`
 - **Super Admin**: `superadmin@campusconnect.edu` / `AdminSecure2026!`
 

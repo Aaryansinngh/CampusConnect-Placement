@@ -67,7 +67,6 @@
             app:argType="string"
             app:nullable="true"
             android:defaultValue="@null" />
-        <deepLink app:uri="https://*/reset-password?token={token}" />
     </fragment>
 
     <fragment

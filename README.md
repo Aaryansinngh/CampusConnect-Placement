@@ -114,6 +114,7 @@ python -m venv .venv
 pip install -r requirements.txt
 
 # Run migrations and opt-in development seeding
+# (For an existing pre-Alembic database, run `alembic stamp 831dffdb8c7e` first)
 # (requires ENVIRONMENT=development, ENABLE_DEMO_SEED=true, and SEED_*_PASSWORD env vars)
 alembic upgrade head
 $env:ENVIRONMENT="development"; $env:ENABLE_DEMO_SEED="true"
@@ -143,8 +144,8 @@ npm install
 npm run dev
 ```
 Access Portals:
-- **Recruiter Portal**: `http://localhost:5173/login`
-- **TPO Admin Portal**: `http://localhost:5173/admin/login`
+- **Recruiter Portal**: `http://localhost:3000/recruiter/login`
+- **TPO Admin Portal**: `http://localhost:3000/admin/login`
 
 Production Build:
 ```powershell
