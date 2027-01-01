@@ -36,6 +36,8 @@ async def get_optional_current_user(
     user = result.scalar_one_or_none()
     if user is None or not user.is_active:
         return None
+    if payload.get("ver", 1) != user.token_version:
+        return None
     return user
 
 
@@ -64,6 +66,8 @@ async def get_current_user(
     user = result.scalar_one_or_none()
 
     if user is None:
+        raise credentials_exception
+    if payload.get("ver", 1) != user.token_version:
         raise credentials_exception
     return user
 

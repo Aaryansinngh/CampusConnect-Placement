@@ -18,6 +18,19 @@ data class RefreshTokenRequest(
     @SerializedName("refresh_token") val refreshToken: String
 )
 
+data class ForgotPasswordRequest(
+    @SerializedName("email") val email: String
+)
+
+data class ResetPasswordRequest(
+    @SerializedName("token") val token: String,
+    @SerializedName("new_password") val newPassword: String
+)
+
+data class MessageResponse(
+    @SerializedName("message") val message: String
+)
+
 data class StudentRegisterRequest(
     @SerializedName("email") val email: String,
     @SerializedName("password") val password: String,

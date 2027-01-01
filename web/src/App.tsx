@@ -4,6 +4,10 @@ import { useAuth } from './context/AuthContext';
 import { RecruiterLayout } from './components/layout/RecruiterLayout';
 import { AdminLayout } from './components/layout/AdminLayout';
 
+// Auth Pages
+import { ForgotPasswordPage } from './pages/auth/ForgotPasswordPage';
+import { ResetPasswordPage } from './pages/auth/ResetPasswordPage';
+
 // Recruiter Pages
 import { LoginPage as RecruiterLoginPage } from './pages/recruiter/LoginPage';
 import { DashboardPage as RecruiterDashboardPage } from './pages/recruiter/DashboardPage';
@@ -60,6 +64,10 @@ export const App: React.FC = () => {
   return (
     <BrowserRouter>
       <Routes>
+        {/* Shared Auth Recovery Routes */}
+        <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+        <Route path="/reset-password" element={<ResetPasswordPage />} />
+
         {/* Recruiter Portal Routes */}
         <Route path="/recruiter/login" element={<RecruiterLoginPage />} />
         <Route

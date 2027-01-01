@@ -1,5 +1,5 @@
 import enum
-from sqlalchemy import Column, String, Boolean, ForeignKey, Enum as SQLEnum
+from sqlalchemy import Column, String, Boolean, Integer, ForeignKey, Enum as SQLEnum
 from sqlalchemy.orm import relationship
 from app.models.base import TimeStampedModel
 from app.utils.custom_types import GUID
@@ -21,6 +21,7 @@ class User(TimeStampedModel):
     role = Column(String(50), nullable=False, default=UserRole.STUDENT.value)
     is_active = Column(Boolean, default=True, nullable=False)
     is_verified = Column(Boolean, default=False, nullable=False)
+    token_version = Column(Integer, default=1, server_default="1", nullable=False)
 
     # Relationships
     university = relationship("University", back_populates="users")
@@ -29,3 +30,4 @@ class User(TimeStampedModel):
     notifications = relationship("Notification", back_populates="user", cascade="all, delete-orphan")
     device_tokens = relationship("DeviceToken", back_populates="user", cascade="all, delete-orphan")
     audit_logs = relationship("AuditLog", back_populates="user")
+    password_reset_tokens = relationship("PasswordResetToken", back_populates="user", cascade="all, delete-orphan")

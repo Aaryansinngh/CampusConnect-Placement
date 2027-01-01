@@ -462,6 +462,45 @@ class AuthRepositoryTest {
         assertEquals("https://example.com/logo.png", drives[1].companyLogoUrl)
     }
 
+    @Test
+    fun forgotPassword_returnsSuccessMessage() = runBlocking {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"message":"If an account with that email exists, a password reset link has been sent."}""")
+        )
+
+        val res = authRepository.forgotPassword("alex.cs@apex.edu")
+        assertTrue(res is Resource.Success)
+        assertTrue((res as Resource.Success).data!!.contains("password reset link"))
+
+        val recorded = server.takeRequest()
+        assertEquals("/api/auth/forgot-password", recorded.path)
+        assertEquals("POST", recorded.method)
+    }
+
+    @Test
+    fun resetPassword_successAndInvalidTokenError() = runBlocking {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"message":"Password has been reset successfully."}""")
+        )
+
+        val ok = authRepository.resetPassword("valid-token-1234567890", "NewStrongPass!1")
+        assertTrue(ok is Resource.Success)
+
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(400)
+                .setBody("""{"detail":"Invalid or expired password reset token."}""")
+        )
+
+        val bad = authRepository.resetPassword("expired-token-1234567890", "NewStrongPass!1")
+        assertTrue(bad is Resource.Error)
+        assertEquals("Invalid or expired password reset token.", (bad as Resource.Error).message)
+    }
+
     private fun createInMemoryContext(): Context {
         val store = mutableMapOf<String, Any?>()
         val editor = Proxy.newProxyInstance(

@@ -28,6 +28,12 @@ class AuthViewModel(private val authRepository: AuthRepository) : ViewModel() {
     private val _departments = MutableLiveData<Resource<List<DepartmentModel>>>()
     val departments: LiveData<Resource<List<DepartmentModel>>> = _departments
 
+    private val _forgotPasswordState = MutableLiveData<Resource<String>>()
+    val forgotPasswordState: LiveData<Resource<String>> = _forgotPasswordState
+
+    private val _resetPasswordState = MutableLiveData<Resource<String>>()
+    val resetPasswordState: LiveData<Resource<String>> = _resetPasswordState
+
     private var isCheckingSession = false
 
     init {
@@ -89,6 +95,20 @@ class AuthViewModel(private val authRepository: AuthRepository) : ViewModel() {
             authRepository.logout()
             _currentUser.value = null
             onComplete?.invoke()
+        }
+    }
+
+    fun forgotPassword(email: String) {
+        _forgotPasswordState.value = Resource.Loading()
+        viewModelScope.launch {
+            _forgotPasswordState.value = authRepository.forgotPassword(email)
+        }
+    }
+
+    fun resetPassword(token: String, newPassword: String) {
+        _resetPasswordState.value = Resource.Loading()
+        viewModelScope.launch {
+            _resetPasswordState.value = authRepository.resetPassword(token, newPassword)
         }
     }
 

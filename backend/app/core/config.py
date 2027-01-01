@@ -53,6 +53,18 @@ class Settings(BaseSettings):
     # Firebase
     FIREBASE_CREDENTIALS_PATH: str = "./firebase-service-account.json"
 
+    # Email / SMTP & Password Reset
+    SMTP_HOST: str = ""
+    SMTP_PORT: int = 587
+    SMTP_USERNAME: str = ""
+    SMTP_PASSWORD: str = ""
+    SMTP_FROM_EMAIL: str = ""
+    SMTP_FROM_NAME: str = "CampusConnect"
+    SMTP_USE_TLS: bool = True
+    SMTP_USE_SSL: bool = False
+    FRONTEND_BASE_URL: str = "http://localhost:5173"
+    PASSWORD_RESET_TOKEN_EXPIRE_MINUTES: int = 30
+
     # Rate Limiting & Trusted Proxies
     AUTH_RATE_LIMIT_PER_MINUTE: int = 30
     TRUSTED_PROXIES: Union[List[str], str] = []

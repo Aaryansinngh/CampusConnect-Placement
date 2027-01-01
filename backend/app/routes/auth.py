@@ -1,9 +1,12 @@
+import hashlib
+import secrets
 import uuid
 from typing import Optional
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select, func
+from sqlalchemy import select, func, update
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.security import (
     hash_password, verify_password,
@@ -18,10 +21,14 @@ from app.models.department import Department
 from app.models.student import Student
 from app.models.company import Company, CompanyVerificationStatus
 from app.models.recruiter import Recruiter
+from app.models.password_reset_token import PasswordResetToken
 from app.schemas.auth import (
     TokenResponse, RefreshTokenRequest, LoginRequest,
-    StudentRegisterRequest, RecruiterRegisterRequest, TPOCreateRequest, UserResponse
+    StudentRegisterRequest, RecruiterRegisterRequest, TPOCreateRequest, UserResponse,
+    ForgotPasswordRequest, ResetPasswordRequest, MessageResponse
 )
+from app.services.email_service import send_password_reset_email
+from app.services.firebase_auth_sync import sync_firebase_password
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 
@@ -246,11 +253,12 @@ async def login(payload: LoginRequest, request: Request, db: AsyncSession = Depe
         "sub": str(user.id),
         "email": user.email,
         "role": user.role,
-        "university_id": str(user.university_id) if user.university_id else None
+        "university_id": str(user.university_id) if user.university_id else None,
+        "ver": user.token_version,
     }
 
     access_token = create_access_token(token_data)
-    refresh_token = create_refresh_token({"sub": str(user.id)})
+    refresh_token = create_refresh_token({"sub": str(user.id), "ver": user.token_version})
 
     return TokenResponse(
         access_token=access_token,
@@ -279,6 +287,8 @@ async def refresh_access_token(payload: RefreshTokenRequest, db: AsyncSession = 
     user = res.scalar_one_or_none()
     if not user or not user.is_active:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="User not found or inactive.")
+    if decoded.get("ver", 1) != user.token_version:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session has been invalidated. Please sign in again.")
 
     # Revoke the consumed refresh token to prevent replay
     await revoke_token_in_db(db, payload.refresh_token, decoded)
@@ -287,10 +297,11 @@ async def refresh_access_token(payload: RefreshTokenRequest, db: AsyncSession = 
         "sub": str(user.id),
         "email": user.email,
         "role": user.role,
-        "university_id": str(user.university_id) if user.university_id else None
+        "university_id": str(user.university_id) if user.university_id else None,
+        "ver": user.token_version,
     }
     access_token = create_access_token(token_data)
-    new_refresh_token = create_refresh_token({"sub": str(user.id)})
+    new_refresh_token = create_refresh_token({"sub": str(user.id), "ver": user.token_version})
     await db.commit()
 
     return TokenResponse(
@@ -313,6 +324,111 @@ async def logout(
         await revoke_token_in_db(db, payload.refresh_token)
     await db.commit()
     return {"message": "Logged out successfully."}
+
+
+def _hash_reset_token(raw_token: str) -> str:
+    return hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
+
+
+@router.post("/forgot-password", response_model=MessageResponse, status_code=status.HTTP_200_OK)
+async def forgot_password(
+    payload: ForgotPasswordRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    enforce_auth_rate_limit(request, "forgot_password")
+
+    generic_response = MessageResponse(
+        message="If an account with that email exists, a password reset link has been sent."
+    )
+    normalized_email = payload.email.lower().strip()
+
+    stmt = select(User).where(func.lower(User.email) == normalized_email)
+    user = (await db.execute(stmt)).scalar_one_or_none()
+    if not user or not user.is_active:
+        return generic_response
+
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    await db.execute(
+        update(PasswordResetToken)
+        .where(
+            PasswordResetToken.user_id == user.id,
+            PasswordResetToken.used_at.is_(None),
+        )
+        .values(used_at=now)
+    )
+
+    raw_token = secrets.token_urlsafe(32)
+    expires_at = now + timedelta(minutes=settings.PASSWORD_RESET_TOKEN_EXPIRE_MINUTES)
+    db.add(
+        PasswordResetToken(
+            id=str(uuid.uuid4()),
+            user_id=user.id,
+            token_hash=_hash_reset_token(raw_token),
+            expires_at=expires_at,
+        )
+    )
+    await db.commit()
+
+    reset_url = f"{settings.FRONTEND_BASE_URL.rstrip('/')}/reset-password?token={raw_token}"
+    await send_password_reset_email(user.email, raw_token, reset_url)
+    return generic_response
+
+
+@router.post("/reset-password", response_model=MessageResponse, status_code=status.HTTP_200_OK)
+async def reset_password(
+    payload: ResetPasswordRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    enforce_auth_rate_limit(request, "reset_password")
+
+    token_hash = _hash_reset_token(payload.token.strip())
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+
+    stmt = select(PasswordResetToken).where(PasswordResetToken.token_hash == token_hash)
+    reset_record = (await db.execute(stmt)).scalar_one_or_none()
+    if (
+        not reset_record
+        or reset_record.used_at is not None
+        or reset_record.expires_at <= now
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired password reset token.",
+        )
+
+    user = (await db.execute(select(User).where(User.id == reset_record.user_id))).scalar_one_or_none()
+    if not user or not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired password reset token.",
+        )
+
+    # Atomic single-use consumption to prevent concurrent replay
+    consume_res = await db.execute(
+        update(PasswordResetToken)
+        .where(
+            PasswordResetToken.id == reset_record.id,
+            PasswordResetToken.used_at.is_(None),
+        )
+        .values(used_at=now)
+    )
+    if consume_res.rowcount != 1:
+        await db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Invalid or expired password reset token.",
+        )
+
+    user.hashed_password = hash_password(payload.new_password)
+    user.token_version = (user.token_version or 1) + 1
+    await db.commit()
+
+    await sync_firebase_password(user.email, payload.new_password)
+    return MessageResponse(
+        message="Password has been reset successfully. Please sign in with your new password."
+    )
 
 
 @router.get("/me")
