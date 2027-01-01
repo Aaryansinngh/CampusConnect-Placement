@@ -81,3 +81,47 @@ async def send_password_reset_email(to_email: str, reset_token: str, reset_url: 
     )
 
     await asyncio.to_thread(_send_smtp_sync, msg)
+
+
+async def send_email_verification_email(to_email: str, verification_url: str) -> None:
+    """Send email verification link via SMTP, or print link in development only when unconfigured."""
+    if not is_email_configured():
+        if settings.ENVIRONMENT.strip().lower() == "development":
+            print(f"[DEV EMAIL VERIFICATION] Email: {to_email} | Verification link: {verification_url}")
+        else:
+            logger.warning("SMTP is not configured; email verification email was not sent.")
+        return
+
+    from_email = (settings.SMTP_FROM_EMAIL or settings.SMTP_USERNAME).strip()
+    from_name = (settings.SMTP_FROM_NAME or "CampusConnect").strip()
+
+    msg = EmailMessage()
+    msg["Subject"] = "Verify your CampusConnect email address"
+    msg["From"] = f"{from_name} <{from_email}>" if from_name else from_email
+    msg["To"] = to_email
+    msg.set_content(
+        f"Welcome to CampusConnect!\n\n"
+        f"Please verify your email address by opening this link:\n{verification_url}\n\n"
+        f"If you did not create this account, you can safely ignore this email."
+    )
+    msg.add_alternative(
+        f"""
+        <html>
+          <body style="font-family: Arial, sans-serif; color: #1e293b; line-height: 1.5;">
+            <h2>Verify your CampusConnect email address</h2>
+            <p>Welcome to CampusConnect! Please confirm you own this email address to sign in.</p>
+            <p>
+              <a href="{verification_url}" style="display: inline-block; padding: 10px 18px; background: #4f46e5; color: #ffffff; text-decoration: none; border-radius: 6px;">
+                Verify Email
+              </a>
+            </p>
+            <p style="color: #64748b; font-size: 13px;">
+              If you did not create this account, you can safely ignore this email.
+            </p>
+          </body>
+        </html>
+        """,
+        subtype="html",
+    )
+
+    await asyncio.to_thread(_send_smtp_sync, msg)

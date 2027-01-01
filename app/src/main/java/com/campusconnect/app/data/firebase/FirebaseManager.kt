@@ -101,6 +101,17 @@ object FirebaseManager {
         Pair(user, studentProfile)
     }
 
+    suspend fun sendEmailVerification(email: String, pass: String): Boolean = withContext(Dispatchers.IO) {
+        val trimmedEmail = email.trim()
+        val authResult = auth.signInWithEmailAndPassword(trimmedEmail, pass).await()
+        val fbUser = authResult.user ?: return@withContext false
+        if (!fbUser.isEmailVerified) {
+            fbUser.sendEmailVerification().await()
+        }
+        auth.signOut()
+        true
+    }
+
     suspend fun getStudentProfile(uid: String): StudentProfile? = withContext(Dispatchers.IO) {
         val studentDoc = firestore.collection(COLLECTION_STUDENTS).document(uid).get().await()
         if (studentDoc.exists()) {

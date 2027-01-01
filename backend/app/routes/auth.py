@@ -15,7 +15,12 @@ from app.core.security import (
 )
 from app.core.rate_limit import enforce_auth_rate_limit
 from app.core.dependencies import get_current_active_user, require_roles, oauth2_scheme
-from app.services.firebase_sync_service import sync_user_university_to_firestore
+from app.services.firebase_sync_service import (
+    sync_user_university_to_firestore,
+    is_firebase_email_verified,
+    verify_firebase_id_token_email,
+    generate_firebase_verification_link,
+)
 from app.models.user import User, UserRole
 from app.models.university import University
 from app.models.department import Department
@@ -26,9 +31,10 @@ from app.models.password_reset_token import PasswordResetToken
 from app.schemas.auth import (
     TokenResponse, RefreshTokenRequest, LoginRequest,
     StudentRegisterRequest, RecruiterRegisterRequest, TPOCreateRequest, UserResponse,
-    ForgotPasswordRequest, ResetPasswordRequest, MessageResponse
+    ForgotPasswordRequest, ResetPasswordRequest, MessageResponse,
+    ResendVerificationRequest, VerifyEmailRequest,
 )
-from app.services.email_service import send_password_reset_email
+from app.services.email_service import send_password_reset_email, send_email_verification_email
 from app.services.firebase_auth_sync import sync_firebase_password
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
@@ -127,7 +133,11 @@ async def register_student(
         password=payload.password,
         student_id=new_student.id,
         full_name=new_student.full_name,
+        email_verified=False,
     )
+    verification_link = generate_firebase_verification_link(new_user.email)
+    if verification_link:
+        await send_email_verification_email(new_user.email, verification_link)
 
     return new_user
 
@@ -201,6 +211,19 @@ async def register_recruiter(
     await db.commit()
     await db.refresh(new_user)
 
+    sync_user_university_to_firestore(
+        user_id=new_user.id,
+        email=new_user.email,
+        role=new_user.role,
+        university_id=None,
+        password=payload.password,
+        full_name=new_recruiter.full_name,
+        email_verified=False,
+    )
+    verification_link = generate_firebase_verification_link(new_user.email)
+    if verification_link:
+        await send_email_verification_email(new_user.email, verification_link)
+
     return new_user
 
 
@@ -245,6 +268,7 @@ async def create_tpo_account(
         role=tpo_user.role,
         university_id=payload.university_id,
         password=payload.password,
+        email_verified=True,
     )
 
     return tpo_user
@@ -268,6 +292,17 @@ async def login(payload: LoginRequest, request: Request, db: AsyncSession = Depe
             status_code=status.HTTP_403_FORBIDDEN,
             detail="This account has been deactivated. Please contact your administrator."
         )
+
+    if not user.is_verified:
+        if is_firebase_email_verified(user.email) is True:
+            user.is_verified = True
+            await db.commit()
+            await db.refresh(user)
+        else:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Email address is not verified. Please check your inbox and verify your email before signing in."
+            )
 
     token_data = {
         "sub": str(user.id),
@@ -449,6 +484,80 @@ async def reset_password(
     return MessageResponse(
         message="Password has been reset successfully. Please sign in with your new password."
     )
+
+
+@router.post("/resend-verification", response_model=MessageResponse, status_code=status.HTTP_200_OK)
+async def resend_verification_email(
+    payload: ResendVerificationRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    enforce_auth_rate_limit(request, "resend_verification")
+    generic_response = MessageResponse(
+        message="If an unverified account with that email exists, a verification email has been sent."
+    )
+    normalized_email = payload.email.lower().strip()
+    user = (
+        await db.execute(select(User).where(func.lower(User.email) == normalized_email))
+    ).scalar_one_or_none()
+    if not user or not user.is_active or user.is_verified:
+        return generic_response
+
+    sync_user_university_to_firestore(
+        user_id=user.id,
+        email=user.email,
+        role=user.role,
+        university_id=str(user.university_id) if user.university_id else None,
+        email_verified=False,
+    )
+    verification_link = generate_firebase_verification_link(user.email)
+    if verification_link:
+        await send_email_verification_email(user.email, verification_link)
+
+    return generic_response
+
+
+@router.post("/verify-email", response_model=MessageResponse, status_code=status.HTTP_200_OK)
+async def verify_email(
+    payload: VerifyEmailRequest,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    enforce_auth_rate_limit(request, "verify_email")
+    verified_email: Optional[str] = None
+
+    if payload.id_token:
+        verified_email = verify_firebase_id_token_email(payload.id_token.strip())
+    elif payload.email:
+        candidate = payload.email.lower().strip()
+        if is_firebase_email_verified(candidate) is True:
+            verified_email = candidate
+    else:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Provide either a Firebase id_token or email to verify.",
+        )
+
+    if not verified_email:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Email is not yet verified in Firebase Auth.",
+        )
+
+    user = (
+        await db.execute(select(User).where(func.lower(User.email) == verified_email))
+    ).scalar_one_or_none()
+    if not user or not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Account not found or inactive.",
+        )
+
+    if not user.is_verified:
+        user.is_verified = True
+        await db.commit()
+
+    return MessageResponse(message="Email verified successfully. You may now sign in.")
 
 
 @router.get("/me")

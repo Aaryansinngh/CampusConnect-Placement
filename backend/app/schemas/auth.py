@@ -26,6 +26,15 @@ class MessageResponse(BaseModel):
     message: str
 
 
+class ResendVerificationRequest(BaseModel):
+    email: EmailStr
+
+
+class VerifyEmailRequest(BaseModel):
+    email: Optional[EmailStr] = None
+    id_token: Optional[str] = None
+
+
 class LoginRequest(BaseModel):
     email: EmailStr
     password: str = Field(..., min_length=6)
