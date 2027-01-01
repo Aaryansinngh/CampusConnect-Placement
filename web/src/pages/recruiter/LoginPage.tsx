@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { authApi } from '../../api/auth';
 import { getPortalRoleError } from '../../utils/portalRole';
 import { Building2, Lock, Mail, ArrowRight, AlertCircle, CheckCircle2 } from 'lucide-react';
 
@@ -14,6 +15,9 @@ export const LoginPage: React.FC = () => {
   const [error, setError] = useState<string | null>(
     (location.state as { roleError?: string } | null)?.roleError ?? null
   );
+  const [needsVerification, setNeedsVerification] = useState(false);
+  const [resendMessage, setResendMessage] = useState<string | null>(null);
+  const [resending, setResending] = useState(false);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -26,6 +30,8 @@ export const LoginPage: React.FC = () => {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
+    setNeedsVerification(false);
+    setResendMessage(null);
     setLoading(true);
 
     try {
@@ -38,9 +44,27 @@ export const LoginPage: React.FC = () => {
       }
       navigate('/recruiter/dashboard');
     } catch (err: any) {
-      setError(err.response?.data?.detail || 'Authentication failed. Please check your credentials.');
+      const detail: string = err.response?.data?.detail || 'Authentication failed. Please check your credentials.';
+      setError(detail);
+      if (err.response?.status === 403 && detail.toLowerCase().includes('not verified')) {
+        setNeedsVerification(true);
+      }
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleResendVerification = async () => {
+    if (!email.trim()) return;
+    setResending(true);
+    setResendMessage(null);
+    try {
+      const res = await authApi.resendVerification(email.trim());
+      setResendMessage(res.message);
+    } catch (err: any) {
+      setResendMessage(err.response?.data?.detail || 'Unable to resend verification email right now.');
+    } finally {
+      setResending(false);
     }
   };
 
@@ -63,9 +87,26 @@ export const LoginPage: React.FC = () => {
           <h2 className="text-xl font-bold text-slate-900 mb-6">Corporate Partner Sign In</h2>
 
           {error && (
-            <div className="mb-6 p-4 rounded-xl bg-rose-50 border border-rose-200 flex items-start gap-3 text-rose-700 text-sm">
-              <AlertCircle className="h-5 w-5 shrink-0 mt-0.5" />
-              <span>{error}</span>
+            <div className="mb-6 p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm space-y-2">
+              <div className="flex items-start gap-3">
+                <AlertCircle className="h-5 w-5 shrink-0 mt-0.5" />
+                <span>{error}</span>
+              </div>
+              {needsVerification && email.trim() && (
+                <div className="pl-8">
+                  <button
+                    type="button"
+                    disabled={resending}
+                    onClick={handleResendVerification}
+                    className="text-xs font-semibold underline hover:text-rose-900 disabled:opacity-60"
+                  >
+                    {resending ? 'Sending verification email...' : 'Resend verification email'}
+                  </button>
+                  {resendMessage && (
+                    <p className="mt-1 text-xs text-emerald-700">{resendMessage}</p>
+                  )}
+                </div>
+              )}
             </div>
           )}
 

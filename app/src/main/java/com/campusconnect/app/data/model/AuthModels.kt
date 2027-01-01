@@ -31,6 +31,10 @@ data class MessageResponse(
     @SerializedName("message") val message: String
 )
 
+data class ResendVerificationRequest(
+    @SerializedName("email") val email: String
+)
+
 data class StudentRegisterRequest(
     @SerializedName("email") val email: String,
     @SerializedName("password") val password: String,

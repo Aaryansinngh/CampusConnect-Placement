@@ -136,10 +136,38 @@ class LoginFragment : Fragment() {
                 is Resource.Error -> {
                     setAuthButtonsEnabled(true)
                     binding.btnLogin.text = getString(R.string.login)
-                    binding.tvError.text = result.message ?: "Authentication failed. Please check credentials."
+                    val msg = result.message ?: "Authentication failed. Please check credentials."
+                    binding.tvError.text = msg
                     binding.tvError.visibility = View.VISIBLE
-                    Snackbar.make(binding.root, result.message ?: "Login failed", Snackbar.LENGTH_LONG).show()
+                    val snackbar = Snackbar.make(binding.root, msg, Snackbar.LENGTH_LONG)
+                    val email = binding.etEmail.text.toString().trim()
+                    if (msg.contains("not verified", ignoreCase = true) && email.isNotBlank()) {
+                        snackbar.setAction("Resend") {
+                            authViewModel.resendVerification(email)
+                        }
+                    }
+                    snackbar.show()
                 }
+            }
+        }
+
+        authViewModel.resendVerificationState.observe(viewLifecycleOwner) { result ->
+            when (result) {
+                is Resource.Success -> {
+                    Snackbar.make(
+                        binding.root,
+                        result.data ?: "Verification email sent.",
+                        Snackbar.LENGTH_LONG
+                    ).show()
+                }
+                is Resource.Error -> {
+                    Snackbar.make(
+                        binding.root,
+                        result.message ?: "Could not resend verification email.",
+                        Snackbar.LENGTH_LONG
+                    ).show()
+                }
+                is Resource.Loading -> Unit
             }
         }
     }

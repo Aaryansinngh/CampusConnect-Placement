@@ -8,6 +8,7 @@ import com.campusconnect.app.data.model.DepartmentModel
 import com.campusconnect.app.data.model.ForgotPasswordRequest
 import com.campusconnect.app.data.model.LoginRequest
 import com.campusconnect.app.data.model.RefreshTokenRequest
+import com.campusconnect.app.data.model.ResendVerificationRequest
 import com.campusconnect.app.data.model.ResetPasswordRequest
 import com.campusconnect.app.data.model.StudentProfile
 import com.campusconnect.app.data.model.StudentRegisterRequest
@@ -39,6 +40,7 @@ interface AuthRepository {
     suspend fun logout()
     suspend fun forgotPassword(email: String): Resource<String>
     suspend fun resetPassword(token: String, newPassword: String): Resource<String>
+    suspend fun resendVerification(email: String): Resource<String>
     suspend fun switchDemoRole(role: String): Resource<User>
 }
 
@@ -48,7 +50,10 @@ class AuthRepositoryImpl internal constructor(
     private val firebaseSyncLogin: suspend (String, String) -> Unit = { email, pass ->
         FirebaseManager.loginUser(email, pass)
     },
-    private val firebaseLogout: () -> Unit = { FirebaseManager.auth.signOut() }
+    private val firebaseLogout: () -> Unit = { FirebaseManager.auth.signOut() },
+    private val firebaseSendVerification: suspend (String, String) -> Unit = { email, pass ->
+        FirebaseManager.sendEmailVerification(email, pass)
+    }
 ) : AuthRepository {
 
     constructor(context: Context) : this(
@@ -186,15 +191,26 @@ class AuthRepositoryImpl internal constructor(
                 return@withContext Resource.Error(errorMessage)
             }
 
-            SafeLog.i(TAG, "signup: backend registration succeeded (${regResponse.code()}), acquiring JWT via login")
-            // Registration endpoint does not return JWTs; perform real login + /auth/me verification
-            val loginResult = login(normalized.email, normalized.password)
-            if (loginResult is Resource.Error) {
-                return@withContext Resource.Error(
-                    "Registration succeeded, but sign-in failed: ${loginResult.message}"
-                )
+            val regBody = regResponse.body()!!
+            SafeLog.i(TAG, "signup: backend registration succeeded (${regResponse.code()}); verification required before login")
+            sessionManager.logout()
+
+            // Trigger Firebase email verification on client SDK (best-effort if Firebase is configured)
+            try {
+                firebaseSendVerification(normalized.email, normalized.password)
+            } catch (e: Exception) {
+                SafeLog.d(TAG, "signup: optional Firebase verification trigger skipped: ${e.message}")
             }
-            return@withContext loginResult
+
+            return@withContext Resource.Success(
+                User(
+                    uid = regBody.id,
+                    name = normalized.fullName,
+                    email = regBody.email,
+                    role = regBody.role,
+                    studentId = normalized.registrationNumber
+                )
+            )
         } catch (e: Exception) {
             sessionManager.logout()
             SafeLog.e(TAG, "signup: FastAPI registration error - ${e.javaClass.simpleName}: ${e.message}", e)
@@ -360,6 +376,33 @@ class AuthRepositoryImpl internal constructor(
                         code = response.code(),
                         errorBody = response.errorBody()?.string(),
                         fallback = "Unable to reset password (HTTP ${response.code()})."
+                    )
+                )
+            }
+        } catch (e: IOException) {
+            Resource.Error("Cannot reach server. Please check your connection.")
+        } catch (e: Exception) {
+            Resource.Error("Unexpected error: ${e.message ?: "unknown"}")
+        }
+    }
+
+    override suspend fun resendVerification(email: String): Resource<String> = withContext(Dispatchers.IO) {
+        val trimmedEmail = email.trim()
+        if (trimmedEmail.isBlank()) {
+            return@withContext Resource.Error("Email address is required.")
+        }
+        try {
+            val response = apiService.resendVerification(ResendVerificationRequest(trimmedEmail))
+            if (response.isSuccessful) {
+                val msg = response.body()?.message
+                    ?: "If an unverified account with that email exists, a verification email has been sent."
+                Resource.Success(msg)
+            } else {
+                Resource.Error(
+                    mapHttpError(
+                        code = response.code(),
+                        errorBody = response.errorBody()?.string(),
+                        fallback = "Unable to resend verification email (HTTP ${response.code()})."
                     )
                 )
             }

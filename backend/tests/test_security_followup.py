@@ -78,7 +78,7 @@ async def test_unapproved_recruiter_blocked_from_all_recruiter_endpoints(client:
             hashed_password=hash_password("Pass1234!"),
             role=UserRole.RECRUITER.value,
             is_active=True,
-            is_verified=False,
+            is_verified=True,
         )
         s.add(unapp_user)
         await s.flush()

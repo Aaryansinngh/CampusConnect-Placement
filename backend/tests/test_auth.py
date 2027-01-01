@@ -120,7 +120,7 @@ async def test_public_university_and_department_lookup_for_signup(client: AsyncC
 
 
 @pytest.mark.asyncio
-async def test_student_registration_then_login_and_me(client: AsyncClient, seeded_test_data):
+async def test_student_registration_then_login_and_me(client: AsyncClient, seeded_test_data, monkeypatch):
     reg_payload = {
         "email": "fresh.student@test.edu",
         "password": "FreshPassword123!",
@@ -135,7 +135,19 @@ async def test_student_registration_then_login_and_me(client: AsyncClient, seede
     }
     reg_res = await client.post("/api/auth/register/student", json=reg_payload)
     assert reg_res.status_code == 201
+    assert reg_res.json()["is_verified"] is False
     assert "access_token" not in reg_res.json()
+
+    # Unverified self-registered student cannot log in until Firebase email is verified
+    unverified_login = await client.post("/api/auth/login", json={
+        "email": "fresh.student@test.edu",
+        "password": "FreshPassword123!"
+    })
+    assert unverified_login.status_code == 403
+    assert "not verified" in unverified_login.json()["detail"].lower()
+
+    # Once Firebase confirms email_verified=True, login succeeds and promotes user.is_verified
+    monkeypatch.setattr("app.routes.auth.is_firebase_email_verified", lambda email: True)
 
     login_res = await client.post("/api/auth/login", json={
         "email": "fresh.student@test.edu",
@@ -149,6 +161,7 @@ async def test_student_registration_then_login_and_me(client: AsyncClient, seede
     me = me_res.json()
     assert me["email"] == "fresh.student@test.edu"
     assert me["role"] == "STUDENT"
+    assert me["is_verified"] is True
     assert me["student"]["registration_number"] == "REG-FRESH-01"
     assert me["student"]["current_cgpa"] == 8.9
 
