@@ -10,6 +10,7 @@ import com.campusconnect.app.data.model.LoginRequest
 import com.campusconnect.app.data.model.RefreshTokenRequest
 import com.campusconnect.app.data.model.ResendVerificationRequest
 import com.campusconnect.app.data.model.ResetPasswordRequest
+import com.campusconnect.app.data.model.VerifyEmailRequest
 import com.campusconnect.app.data.model.StudentProfile
 import com.campusconnect.app.data.model.StudentRegisterRequest
 import com.campusconnect.app.data.model.UniversityModel
@@ -41,6 +42,7 @@ interface AuthRepository {
     suspend fun forgotPassword(email: String): Resource<String>
     suspend fun resetPassword(token: String, newPassword: String): Resource<String>
     suspend fun resendVerification(email: String): Resource<String>
+    suspend fun verifyEmail(token: String): Resource<String>
     suspend fun switchDemoRole(role: String): Resource<User>
 }
 
@@ -50,10 +52,7 @@ class AuthRepositoryImpl internal constructor(
     private val firebaseSyncLogin: suspend (String, String) -> Unit = { email, pass ->
         FirebaseManager.loginUser(email, pass)
     },
-    private val firebaseLogout: () -> Unit = { FirebaseManager.auth.signOut() },
-    private val firebaseSendVerification: suspend (String, String) -> Unit = { email, pass ->
-        FirebaseManager.sendEmailVerification(email, pass)
-    }
+    private val firebaseLogout: () -> Unit = { FirebaseManager.auth.signOut() }
 ) : AuthRepository {
 
     constructor(context: Context) : this(
@@ -192,15 +191,8 @@ class AuthRepositoryImpl internal constructor(
             }
 
             val regBody = regResponse.body()!!
-            SafeLog.i(TAG, "signup: backend registration succeeded (${regResponse.code()}); verification required before login")
+            SafeLog.i(TAG, "signup: backend registration succeeded (${regResponse.code()}); email verification required before login")
             sessionManager.logout()
-
-            // Trigger Firebase email verification on client SDK (best-effort if Firebase is configured)
-            try {
-                firebaseSendVerification(normalized.email, normalized.password)
-            } catch (e: Exception) {
-                SafeLog.d(TAG, "signup: optional Firebase verification trigger skipped: ${e.message}")
-            }
 
             return@withContext Resource.Success(
                 User(
@@ -403,6 +395,33 @@ class AuthRepositoryImpl internal constructor(
                         code = response.code(),
                         errorBody = response.errorBody()?.string(),
                         fallback = "Unable to resend verification email (HTTP ${response.code()})."
+                    )
+                )
+            }
+        } catch (e: IOException) {
+            Resource.Error("Cannot reach server. Please check your connection.")
+        } catch (e: Exception) {
+            Resource.Error("Unexpected error: ${e.message ?: "unknown"}")
+        }
+    }
+
+    override suspend fun verifyEmail(token: String): Resource<String> = withContext(Dispatchers.IO) {
+        val trimmedToken = token.trim()
+        if (trimmedToken.length < 16) {
+            return@withContext Resource.Error("Please enter a valid verification token.")
+        }
+        try {
+            val response = apiService.verifyEmail(VerifyEmailRequest(trimmedToken))
+            if (response.isSuccessful) {
+                val msg = response.body()?.message
+                    ?: "Email verified successfully. You may now sign in."
+                Resource.Success(msg)
+            } else {
+                Resource.Error(
+                    mapHttpError(
+                        code = response.code(),
+                        errorBody = response.errorBody()?.string(),
+                        fallback = "Unable to verify email (HTTP ${response.code()})."
                     )
                 )
             }

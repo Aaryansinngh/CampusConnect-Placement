@@ -21,6 +21,7 @@ from app.models.device_token import DeviceToken
 from app.models.audit_log import AuditLog
 from app.models.revoked_token import RevokedToken
 from app.models.password_reset_token import PasswordResetToken
+from app.models.email_verification_token import EmailVerificationToken
 
 __all__ = [
     "Base",
@@ -55,4 +56,5 @@ __all__ = [
     "AuditLog",
     "RevokedToken",
     "PasswordResetToken",
+    "EmailVerificationToken",
 ]

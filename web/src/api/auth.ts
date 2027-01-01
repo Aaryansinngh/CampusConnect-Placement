@@ -56,4 +56,11 @@ export const authApi = {
     });
     return response.data;
   },
+
+  verifyEmail: async (token: string): Promise<{ message: string }> => {
+    const response = await apiClient.post<{ message: string }>('/auth/verify-email', {
+      token,
+    });
+    return response.data;
+  },
 };

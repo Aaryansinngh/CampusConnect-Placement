@@ -31,8 +31,7 @@ class ResendVerificationRequest(BaseModel):
 
 
 class VerifyEmailRequest(BaseModel):
-    email: Optional[EmailStr] = None
-    id_token: Optional[str] = None
+    token: str = Field(..., min_length=16)
 
 
 class LoginRequest(BaseModel):

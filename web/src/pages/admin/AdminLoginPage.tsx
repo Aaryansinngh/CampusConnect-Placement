@@ -91,7 +91,7 @@ export const AdminLoginPage: React.FC = () => {
                 <span>{error}</span>
               </div>
               {needsVerification && email.trim() && (
-                <div className="pl-8">
+                <div className="pl-8 flex flex-wrap items-center gap-3">
                   <button
                     type="button"
                     disabled={resending}
@@ -100,8 +100,11 @@ export const AdminLoginPage: React.FC = () => {
                   >
                     {resending ? 'Sending verification email...' : 'Resend verification email'}
                   </button>
+                  <Link to="/verify-email" className="text-xs font-semibold underline hover:text-rose-900">
+                    Have a token?
+                  </Link>
                   {resendMessage && (
-                    <p className="mt-1 text-xs text-emerald-700">{resendMessage}</p>
+                    <p className="w-full mt-1 text-xs text-emerald-700">{resendMessage}</p>
                   )}
                 </div>
               )}

@@ -83,7 +83,7 @@ async def get_current_active_user(
     if not current_user.is_verified:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Email address is not verified. Please verify your email before signing in."
+            detail="Email address is not verified. Please check your inbox and verify your email before signing in."
         )
     return current_user
 

@@ -83,7 +83,11 @@ async def send_password_reset_email(to_email: str, reset_token: str, reset_url: 
     await asyncio.to_thread(_send_smtp_sync, msg)
 
 
-async def send_email_verification_email(to_email: str, verification_url: str) -> None:
+async def send_email_verification_email(
+    to_email: str,
+    verification_token: str,
+    verification_url: str,
+) -> None:
     """Send email verification link via SMTP, or print link in development only when unconfigured."""
     if not is_email_configured():
         if settings.ENVIRONMENT.strip().lower() == "development":
@@ -94,6 +98,7 @@ async def send_email_verification_email(to_email: str, verification_url: str) ->
 
     from_email = (settings.SMTP_FROM_EMAIL or settings.SMTP_USERNAME).strip()
     from_name = (settings.SMTP_FROM_NAME or "CampusConnect").strip()
+    expire_minutes = settings.EMAIL_VERIFICATION_TOKEN_EXPIRE_MINUTES
 
     msg = EmailMessage()
     msg["Subject"] = "Verify your CampusConnect email address"
@@ -101,7 +106,9 @@ async def send_email_verification_email(to_email: str, verification_url: str) ->
     msg["To"] = to_email
     msg.set_content(
         f"Welcome to CampusConnect!\n\n"
-        f"Please verify your email address by opening this link:\n{verification_url}\n\n"
+        f"Verify your email address by opening this link:\n{verification_url}\n"
+        f"Verification token (for mobile app): {verification_token}\n\n"
+        f"This link expires in {expire_minutes} minutes and can only be used once.\n"
         f"If you did not create this account, you can safely ignore this email."
     )
     msg.add_alternative(
@@ -115,7 +122,9 @@ async def send_email_verification_email(to_email: str, verification_url: str) ->
                 Verify Email
               </a>
             </p>
+            <p>Or paste this verification token into the app: <code>{verification_token}</code></p>
             <p style="color: #64748b; font-size: 13px;">
+              This link expires in {expire_minutes} minutes and can only be used once.
               If you did not create this account, you can safely ignore this email.
             </p>
           </body>

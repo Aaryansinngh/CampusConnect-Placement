@@ -54,8 +54,7 @@ class AuthRepositoryTest {
             sessionManager = sessionManager,
             apiService = apiService,
             firebaseSyncLogin = { _, _ -> /* skipped in JVM unit test */ },
-            firebaseLogout = {},
-            firebaseSendVerification = { _, _ -> /* skipped in JVM unit test */ }
+            firebaseLogout = {}
         )
     }
 
@@ -148,16 +147,7 @@ class AuthRepositoryTest {
     }
 
     @Test
-    fun signupSuccess_registersStudent_triggersVerification_andDoesNotAutoLogin() = runBlocking {
-        var verificationEmailSent = false
-        val repoWithFlag = AuthRepositoryImpl(
-            sessionManager = sessionManager,
-            apiService = apiService,
-            firebaseSyncLogin = { _, _ -> },
-            firebaseLogout = {},
-            firebaseSendVerification = { _, _ -> verificationEmailSent = true }
-        )
-
+    fun signupSuccess_registersStudent_andDoesNotAutoLogin() = runBlocking {
         // 1. POST /api/auth/register/student -> 201 Created (is_verified=false)
         server.enqueue(
             MockResponse()
@@ -187,10 +177,9 @@ class AuthRepositoryTest {
             currentCgpa = 8.7
         )
 
-        val result = repoWithFlag.signup(req)
+        val result = authRepository.signup(req)
 
         assertTrue("Expected Resource.Success after registration", result is Resource.Success)
-        assertTrue("Expected Firebase verification trigger", verificationEmailSent)
         assertEquals("STUDENT", result.data?.role)
         assertEquals("2026-CS-999", result.data?.studentId)
         assertNull(sessionManager.getAccessToken())
@@ -204,7 +193,7 @@ class AuthRepositoryTest {
     }
 
     @Test
-    fun loginUnverifiedUser_returns403Error_andResendVerificationSucceeds() = runBlocking {
+    fun loginUnverifiedUser_returns403_resendAndVerifyEmailSucceed() = runBlocking {
         server.enqueue(
             MockResponse()
                 .setResponseCode(403)
@@ -222,8 +211,18 @@ class AuthRepositoryTest {
         )
         val resendRes = authRepository.resendVerification("unverified@apex.edu")
         assertTrue(resendRes is Resource.Success)
+
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setBody("""{"message":"Email verified successfully. You may now sign in."}""")
+        )
+        val verifyRes = authRepository.verifyEmail("valid-verify-token-1234567890")
+        assertTrue(verifyRes is Resource.Success)
+
         assertEquals("/api/auth/login", server.takeRequest().path)
         assertEquals("/api/auth/resend-verification", server.takeRequest().path)
+        assertEquals("/api/auth/verify-email", server.takeRequest().path)
     }
 
     @Test

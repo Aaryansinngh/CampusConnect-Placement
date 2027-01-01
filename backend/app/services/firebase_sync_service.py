@@ -152,49 +152,44 @@ def sync_user_university_to_firestore(
         return False
 
 
-def is_firebase_email_verified(email: str) -> Optional[bool]:
+def mark_firebase_email_verified_if_uid_matches(user_id: str, email: str) -> bool:
     """
-    Check Firebase Auth email_verified status for an email.
-    Returns True/False when Firebase Admin is configured, or None when unconfigured.
+    After backend email verification succeeds, set email_verified=True on the
+    Firebase Auth user ONLY if its uid equals the backend user_id.
     """
     if not ensure_firebase_app():
-        return None
-    normalized_email = email.lower().strip()
-    try:
-        from firebase_admin import auth as fb_auth
-
-        fb_user = fb_auth.get_user_by_email(normalized_email)
-        return bool(getattr(fb_user, "email_verified", False))
-    except Exception as exc:
-        logger.debug("Could not check Firebase email_verified for %s: %s", normalized_email, exc)
         return False
 
-
-def verify_firebase_id_token_email(id_token: str) -> Optional[str]:
-    """Verify a Firebase ID token and return its normalized email if email_verified is True."""
-    if not ensure_firebase_app():
-        return None
-    try:
-        from firebase_admin import auth as fb_auth
-
-        decoded = fb_auth.verify_id_token(id_token)
-        if decoded.get("email_verified") is True and decoded.get("email"):
-            return str(decoded["email"]).lower().strip()
-        return None
-    except Exception as exc:
-        logger.debug("Firebase ID token verification failed: %s", exc)
-        return None
-
-
-def generate_firebase_verification_link(email: str) -> Optional[str]:
-    """Generate a Firebase email-verification link via Firebase Admin SDK."""
-    if not ensure_firebase_app():
-        return None
+    target_uid = str(user_id)
     normalized_email = email.lower().strip()
     try:
         from firebase_admin import auth as fb_auth
 
-        return fb_auth.generate_email_verification_link(normalized_email)
+        try:
+            fb_user = fb_auth.get_user_by_email(normalized_email)
+        except fb_auth.UserNotFoundError:
+            return False
+
+        if fb_user.uid != target_uid:
+            logger.warning(
+                "Skipping Firebase email_verified update for %s: Firebase uid=%s != backend user_id=%s.",
+                normalized_email,
+                fb_user.uid,
+                target_uid,
+            )
+            return False
+
+        if not getattr(fb_user, "email_verified", False):
+            fb_auth.update_user(fb_user.uid, email_verified=True)
+
+        if os.environ.get("FIRESTORE_EMULATOR_HOST", "").strip() or (
+            (settings.FIREBASE_CREDENTIALS_PATH or "").strip() and os.path.exists(settings.FIREBASE_CREDENTIALS_PATH)
+        ):
+            db = get_firestore_client()
+            if db is not None:
+                db.collection("users").document(target_uid).set({"isVerified": True}, merge=True)
+
+        return True
     except Exception as exc:
-        logger.warning("Failed to generate Firebase verification link for %s: %s", normalized_email, exc)
-        return None
+        logger.warning("Failed to update Firebase email_verified for %s: %s", normalized_email, exc)
+        return False

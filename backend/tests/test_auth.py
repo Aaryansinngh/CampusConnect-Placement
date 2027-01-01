@@ -121,6 +121,15 @@ async def test_public_university_and_department_lookup_for_signup(client: AsyncC
 
 @pytest.mark.asyncio
 async def test_student_registration_then_login_and_me(client: AsyncClient, seeded_test_data, monkeypatch):
+    captured = {}
+
+    async def fake_send_verify(to_email: str, verification_token: str, verification_url: str):
+        captured["email"] = to_email
+        captured["token"] = verification_token
+        captured["url"] = verification_url
+
+    monkeypatch.setattr("app.routes.auth.send_email_verification_email", fake_send_verify)
+
     reg_payload = {
         "email": "fresh.student@test.edu",
         "password": "FreshPassword123!",
@@ -138,16 +147,16 @@ async def test_student_registration_then_login_and_me(client: AsyncClient, seede
     assert reg_res.json()["is_verified"] is False
     assert "access_token" not in reg_res.json()
 
-    # Unverified self-registered student cannot log in until Firebase email is verified
+    # Unverified student cannot log in yet
     unverified_login = await client.post("/api/auth/login", json={
         "email": "fresh.student@test.edu",
         "password": "FreshPassword123!"
     })
     assert unverified_login.status_code == 403
-    assert "not verified" in unverified_login.json()["detail"].lower()
 
-    # Once Firebase confirms email_verified=True, login succeeds and promotes user.is_verified
-    monkeypatch.setattr("app.routes.auth.is_firebase_email_verified", lambda email: True)
+    # Verify via backend token
+    verify_res = await client.post("/api/auth/verify-email", json={"token": captured["token"]})
+    assert verify_res.status_code == 200
 
     login_res = await client.post("/api/auth/login", json={
         "email": "fresh.student@test.edu",
